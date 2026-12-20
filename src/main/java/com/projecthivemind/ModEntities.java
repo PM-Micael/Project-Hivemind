@@ -32,6 +32,8 @@ public final class ModEntities {
                     .passengerAttachments(1.8625F)
                     .ridingOffset(-0.6F)
                     .clientTrackingRange(8)
+                    // The position goes out every tick, not every third: a controlled scout must not move in jumps of three ticks.
+                    .updateInterval(1)
                     .build("hive_scout"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<HiveWorker>> HIVE_WORKER = ENTITY_TYPES.register("hive_worker",

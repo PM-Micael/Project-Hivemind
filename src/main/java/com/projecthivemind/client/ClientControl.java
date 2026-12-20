@@ -111,6 +111,7 @@ public final class ClientControl {
         LocalPlayer player = minecraft.player;
         HiveScout scout = scout();
         boolean active = scout != null;
+        HiveScout.playedByClient = other -> other == scout();
         if (active != wasActive) {
             wasActive = active;
             if (active) {

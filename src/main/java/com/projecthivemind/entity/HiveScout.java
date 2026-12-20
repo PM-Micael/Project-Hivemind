@@ -468,6 +468,15 @@ public class HiveScout extends PathfinderMob implements HiveUnit {
         return 40;
     }
 
+    /** Client side: true for the scout the player is playing. Set by the client's control code, which this class cannot see. */
+    public static java.util.function.Predicate<HiveScout> playedByClient = scout -> false;
+
+    /** The scout the player plays is shown at its newest position at once, not eased over three ticks: that easing is lag to someone steering it. */
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        super.lerpTo(x, y, z, yRot, xRot, this.level().isClientSide && playedByClient.test(this) ? 1 : steps);
+    }
+
     @Override
     public void tick() {
         Drive driven = this.level().isClientSide ? null : drive;
