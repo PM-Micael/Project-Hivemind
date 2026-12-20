@@ -281,6 +281,8 @@
   "screen.projecthivemind.behavior.clear_plants": "Clear grass and flowers inside the hive border",
   "screen.projecthivemind.behavior.wander": "Wander around inside the hive border when idle",
   "screen.projecthivemind.behavior.stay_at_heart": "Stay at the Hive Heart when idle",
+  "screen.projecthivemind.behavior.ranged": "Fight with a bow",
+  "screen.projecthivemind.behavior.ranged.tooltip": "Wields a bow from the hive's tool slots and shoots arrows from the hive's storage, leading moving targets. Without a bow or arrows it fights in melee.",
   "screen.projecthivemind.behavior.gather_pollen": "Gather pollen for honey",
   "screen.projecthivemind.evolve.reward.bee_nest": "Feeders gather pollen and bring back honey, and the Fluids tab gets a honey meter. The Heart can drink it (set on the Heart tab)",
   "screen.projecthivemind.behavior.channel_crops": "Channel on young crops (300x faster; breaks them when grown)",

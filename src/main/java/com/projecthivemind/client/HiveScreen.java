@@ -164,6 +164,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     private Checkbox soldierStay;
     private Checkbox soldierWander;
     private Checkbox soldierHeart;
+    private Checkbox soldierRanged;
 
     // Worker settings.
     private final EditBox[] workerRadii = new EditBox[3];
@@ -838,7 +839,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     /** Where the unit page's settings end if nothing is scrolled: how tall the settings of this kind of unit are. */
     private int behaviorContentBottom() {
         return switch (unitPage) {
-            case SOLDIER -> BEHAVIOR_TOP + 5 * BEHAVIOR_ROW;
+            case SOLDIER -> BEHAVIOR_TOP + 6 * BEHAVIOR_ROW;
             case WORKER -> BEHAVIOR_TOP + (WOODWORK_ROW + 4) * BEHAVIOR_ROW;
             case FEEDER -> BEHAVIOR_TOP + 5 * BEHAVIOR_ROW;
             default -> 0;
@@ -1274,6 +1275,8 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         soldierStay = behaviorBox(soldierWidgets, 2, "screen.projecthivemind.behavior.stay_inside", this::sendSoldierBehavior);
         soldierWander = behaviorBox(soldierWidgets, 3, "screen.projecthivemind.behavior.wander", this::sendSoldierBehavior);
         soldierHeart = behaviorBox(soldierWidgets, 4, "screen.projecthivemind.behavior.stay_at_heart", this::sendSoldierBehavior);
+        soldierRanged = behaviorBox(soldierWidgets, 5, "screen.projecthivemind.behavior.ranged", this::sendSoldierBehavior);
+        soldierRanged.setTooltip(Tooltip.create(Component.translatable("screen.projecthivemind.behavior.ranged.tooltip")));
 
         // Workers: what to work on, with how far to look for it where that applies. Related options are grouped under headings: first the
         // ones with no group, then "Border Management" (BORDER_ROW) and "Woodwork" (WOODWORK_ROW).
@@ -1402,6 +1405,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
                 setChecked(soldierStay, soldier.stayInside());
                 setChecked(soldierWander, soldier.wander());
                 setChecked(soldierHeart, soldier.stayAtHeart());
+                setChecked(soldierRanged, soldier.ranged());
             }
             case WORKER -> {
                 WorkerBehavior worker = WorkerBehavior.from(flags, radii);
@@ -1455,7 +1459,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
 
     private void sendSoldierBehavior() {
         if (canSend()) {
-            SoldierBehavior behavior = new SoldierBehavior(allInHiveArea.selected(), hostileInHiveArea.selected(), soldierStay.selected(), soldierWander.selected(), soldierHeart.selected());
+            SoldierBehavior behavior = new SoldierBehavior(allInHiveArea.selected(), hostileInHiveArea.selected(), soldierStay.selected(), soldierWander.selected(), soldierHeart.selected(), soldierRanged.selected());
             sendBehavior(behavior.flags(), behavior.radii());
         }
     }

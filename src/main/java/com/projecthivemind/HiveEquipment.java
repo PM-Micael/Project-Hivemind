@@ -19,6 +19,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ShearsItem;
@@ -94,10 +95,25 @@ public final class HiveEquipment {
         return mainHandValue(stack, Attributes.ATTACK_SPEED, BASE_ATTACK_SPEED);
     }
 
+    /** A bow is a weapon for a soldier set to fight at range, though holding one changes no attack damage. */
+    public static boolean isBow(ItemStack stack) {
+        return stack.getItem() instanceof BowItem;
+    }
+
     /** The five slots hold tools and weapons. */
     public static boolean isToolOrWeapon(ItemStack stack) {
         return !stack.isEmpty()
-                && (stack.getItem() instanceof DiggerItem || stack.getItem() instanceof ShearsItem || isWeapon(stack));
+                && (stack.getItem() instanceof DiggerItem || stack.getItem() instanceof ShearsItem || isBow(stack) || isWeapon(stack));
+    }
+
+    /** The tool slot of the hive's bow, the first from the left, or -1. */
+    public static int bowSlot(HiveHeart heart) {
+        for (int i = 0; i < TOOL_SLOTS; i++) {
+            if (isBow(heart.getToolGear().getItem(i))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Nullable
@@ -230,7 +246,7 @@ public final class HiveEquipment {
 
     /**
      * Equip a newly spawned soldier from the hive's slots: a copy of each armor piece, and a copy of the tool or weapon
-     * with the best average damage per second ({@link #averageDps}) in its main hand. The soldier never drops any of it.
+     * with the best average damage per second ({@link #averageDps}) in its main hand (or the hive's bow, for a soldier set to fight at range). The soldier never drops any of it.
      */
     public static void equipSoldier(HiveSoldier soldier, HiveHeart heart) {
         for (int i = 0; i < ARMOR_SLOTS.length; i++) {
@@ -240,7 +256,11 @@ public final class HiveEquipment {
             }
         }
 
-        int best = bestWeaponSlot(heart);
+        // A soldier set to fight at range wields the hive's bow if there is one; otherwise, and always for the rest, the best melee weapon.
+        int best = soldier.behavior().ranged() ? bowSlot(heart) : -1;
+        if (best < 0) {
+            best = bestWeaponSlot(heart);
+        }
         if (best >= 0) {
             soldier.setItemSlot(EquipmentSlot.MAINHAND, linkedCopy(heart.getToolGear(), best));
         }

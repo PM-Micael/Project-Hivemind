@@ -16,7 +16,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -27,7 +30,15 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.Level;
 
 /**
@@ -142,8 +153,101 @@ public class HiveSoldier extends Zombie implements HiveUnit {
                 || this.isWithinMeleeAttackRange(target);
     }
 
-    /** Run down a target and hit it whenever it is in reach. Call every tick while fighting. */
+    /** True if this soldier is set to fight at range and holds a bow. */
+    public boolean isArcher() {
+        return behavior.ranged() && HiveEquipment.isBow(this.getMainHandItem());
+    }
+
+    /** Arrows leave a full draw at this speed (blocks per tick), as from a player's bow. */
+    private static final double ARROW_SPEED = 3.0D;
+    /** An archer shoots from as far as this, and walks closer when further away (or when it has no clear line to the target). */
+    private static final double SHOOT_RANGE = 26.0D;
+    /** The same for the Ender Dragon, which circles far out and is a big target: about as far as an arrow still reaches with the aim worked out. */
+    private static final double DRAGON_SHOOT_RANGE = 80.0D;
+    /** Ticks between shots: the draw of a bow, plus a little at random so that a row of archers does not loose in step. */
+    private static final int DRAW_TICKS = 20;
+    private final Ballistics.Tracker aimTracker = new Ballistics.Tracker();
+
+    /** Where on the target to aim: the middle of it, but for the Ender Dragon its body in flight and its head when it sits (the head takes full damage). */
+    private static Vec3 aimPoint(LivingEntity target) {
+        if (target instanceof EnderDragon dragon) {
+            return dragon.getPhaseManager().getCurrentPhase().isSitting() ? dragon.head.getBoundingBox().getCenter() : dragon.getBoundingBox().getCenter();
+        }
+        return target.getBoundingBox().getCenter();
+    }
+
+    /** The first arrow in the hive's storage, taken out (one of it), or empty if there are none. */
+    private static ItemStack takeArrow(HiveHeart heart) {
+        for (int i = 0; i < heart.getStorage().getContainerSize(); i++) {
+            if (heart.getStorage().getItem(i).getItem() instanceof ArrowItem) {
+                return heart.getStorage().removeItem(i, 1);
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * Fight at range: walk into range and into sight, then loose an arrow every time the bow is drawn, aimed to where the target will be.
+     * Returns false if there is nothing to shoot, so that the soldier fights in melee instead.
+     */
+    private boolean shoot(LivingEntity target, HiveHeart heart) {
+        Vec3 point = aimPoint(target);
+        aimTracker.track(target.getId(), point, this.tickCount);
+        this.getLookControl().setLookAt(point.x, point.y, point.z, 30.0F, 30.0F);
+
+        Vec3 eye = this.getEyePosition().subtract(0.0D, 0.1D, 0.0D);
+        if (eye.distanceTo(point) > (target instanceof EnderDragon ? DRAGON_SHOOT_RANGE : SHOOT_RANGE) || !this.hasLineOfSight(target)) {
+            if (--repathCooldown <= 0) {
+                // Something in the air cannot be walked to: go to the ground below it.
+                if (target.onGround() || target.isInWater()) {
+                    this.getNavigation().moveTo(target, CHASE_SPEED);
+                } else {
+                    this.getNavigation().moveTo(target.getX(), this.getY(), target.getZ(), CHASE_SPEED);
+                }
+                repathCooldown = REPATH_INTERVAL;
+            }
+            return true;
+        }
+        this.getNavigation().stop();
+        if (--attackCooldown > 0) {
+            return true;
+        }
+
+        ItemStack bow = this.getMainHandItem();
+        ItemStack ammo = takeArrow(heart);
+        if (ammo.isEmpty()) {
+            return false;
+        }
+        Holder<Enchantment> infinity = this.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.INFINITY);
+        if (ammo.is(Items.ARROW) && bow.getEnchantments().getLevel(infinity) > 0) {
+            // An Infinity bow does not use the arrow up: put it back.
+            heart.getStorage().addItem(ammo.copy());
+        }
+
+        Vec3 velocity = aimTracker.velocity();
+        Vec3 direction = Ballistics.aim(eye, point, velocity, ARROW_SPEED);
+        // Not a perfect shot: the further away and the faster the target, the wider the miss.
+        float inaccuracy = (float) Math.min(12.0D, 1.0D + eye.distanceTo(point) * (target instanceof EnderDragon ? 0.04D : 0.1D) + velocity.length() * 3.0D);
+        AbstractArrow arrow = ProjectileUtil.getMobArrow(this, ammo, 1.0F, bow);
+        arrow.shoot(direction.x, direction.y, direction.z, (float) ARROW_SPEED, inaccuracy);
+        arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+        this.level().addFreshEntity(arrow);
+        this.playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F));
+        this.swing(InteractionHand.MAIN_HAND);
+        heart.food().exhaust(HiveFood.ATTACK);
+        bow.hurtAndBreak(1, this, EquipmentSlot.MAINHAND);
+        attackCooldown = DRAW_TICKS + this.getRandom().nextInt(8);
+        return true;
+    }
+
+    /** Run down a target and hit it whenever it is in reach, or for an archer shoot it. Call every tick while fighting. */
     public void pursue(LivingEntity target) {
+        if (isArcher() && !this.level().isClientSide) {
+            HiveHeart heart = findHeart();
+            if (heart != null && shoot(target, heart)) {
+                return;
+            }
+        }
         this.getLookControl().setLookAt(target, 30.0F, 30.0F);
         if (--repathCooldown <= 0) {
             this.getNavigation().moveTo(target, CHASE_SPEED);
@@ -309,7 +413,13 @@ public class HiveSoldier extends Zombie implements HiveUnit {
 
     @Override
     public void setBehavior(int flags, int[] radii) {
+        boolean wasRanged = behavior.ranged();
         this.behavior = SoldierBehavior.from(flags, radii);
+        HiveHeart heart = this.level().isClientSide ? null : findHeart();
+        if (heart != null && wasRanged != behavior.ranged()) {
+            // Swapping between a bow and a melee weapon: take up the one the setting asks for now.
+            onGearChanged(heart, 0);
+        }
     }
 
     @Nullable

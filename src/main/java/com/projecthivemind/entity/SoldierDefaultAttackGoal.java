@@ -199,7 +199,7 @@ public class SoldierDefaultAttackGoal extends Goal {
         return false;
     }
 
-    /** A soldier only goes after what is within this many blocks of its own height: not at things far above or below it. */
+    /** A soldier only goes after what is within this many blocks of its own height (not at things far above or below it), unless it shoots arrows. */
     private static final double MAX_HEIGHT_DIFFERENCE = 3.0D;
 
     /**
@@ -218,7 +218,7 @@ public class SoldierDefaultAttackGoal extends Goal {
     }
 
     private boolean withinHeight(Mob mob) {
-        return Math.abs(mob.getY() - soldier.getY()) <= MAX_HEIGHT_DIFFERENCE;
+        return soldier.isArcher() || Math.abs(mob.getY() - soldier.getY()) <= MAX_HEIGHT_DIFFERENCE;
     }
 
     private static boolean isOutsider(Mob mob) {

@@ -876,7 +876,7 @@ public final class HivemindManager {
                 return new SlotConfigs.Config(worker.flags(), worker.radii(), itemName(net.minecraft.world.item.Items.DIRT), "");
             }
             case SOLDIER -> {
-                com.projecthivemind.SoldierBehavior soldier = new com.projecthivemind.SoldierBehavior(false, true, true, false, true);
+                com.projecthivemind.SoldierBehavior soldier = new com.projecthivemind.SoldierBehavior(false, true, true, false, true, false);
                 return new SlotConfigs.Config(soldier.flags(), soldier.radii(), "", "");
             }
             case COLLECTOR -> {
