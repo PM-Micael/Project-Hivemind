@@ -37,13 +37,16 @@ public class BuildTowerScreen extends Screen {
     private int direction;
     private int shape;
     /** The materials picked, one bit each (see TowerSet#bit). At least one is always picked. */
-    private int materials = TowerSet.bit(TowerMaterial.WOOD);
+    /** The tower is always built from the one picked block. */
+    private int materials = TowerSet.bit(TowerMaterial.CUSTOM);
+    /** The block picked for the Custom material (a registry name), or empty. */
+    private String customBlock = "minecraft:oak_planks";
     /** A tower or shaft always has walls all round (the corner pillars are part of them): there is no longer a choice. */
     private final boolean walls = true;
     private boolean torches;
     private Button torchesButton;
     private final Button[] shapeButtons = new Button[TowerShape.values().length];
-    private final Button[] materialButtons = new Button[TowerMaterial.values().length];
+    private Button materialButton;
     private net.minecraft.client.gui.components.EditBox heightBox;
 
     public BuildTowerScreen(List<Integer> workers, BlockPos pos) {
@@ -64,7 +67,13 @@ public class BuildTowerScreen extends Screen {
         this.baseY = config.contains("BaseY") ? config.getInt("BaseY") : construction.getY();
         this.direction = config.getInt("Direction");
         this.shape = config.getInt("Shape");
-        this.materials = config.getInt("Materials") != 0 ? config.getInt("Materials") : this.materials;
+        this.customBlock = config.getString("CustomBlock");
+        if (customBlock.isEmpty()) {
+            // A tower ordered with the old fixed materials: the block that stood for the first of them.
+            int old = config.getInt("Materials");
+            customBlock = (old & TowerSet.bit(TowerMaterial.WOOD)) == 0 && (old & TowerSet.bit(TowerMaterial.COBBLESTONE)) != 0 ? "minecraft:cobblestone"
+                    : (old & TowerSet.bit(TowerMaterial.WOOD)) == 0 && (old & TowerSet.bit(TowerMaterial.DEEPSLATE)) != 0 ? "minecraft:cobbled_deepslate" : "minecraft:oak_planks";
+        }
         this.torches = config.getBoolean("Torches");
         this.initialTarget = direction == TowerDirection.UP.ordinal() ? baseY + config.getInt("Height") : baseY - config.getInt("Height");
     }
@@ -87,18 +96,14 @@ public class BuildTowerScreen extends Screen {
                         refresh();
                     }).bounds(left + 12 + i * (halfWidth + 4), rowY(1), halfWidth, 20).build());
         }
-        int materialWidth = (WIDTH - 24 - 2 * 4) / 3;
-        for (int i = 0; i < materialButtons.length; i++) {
-            int index = i;
-            materialButtons[i] = addRenderableWidget(Button.builder(materialLabel(i), button -> {
-                // Each material is switched on or off; the last one cannot be switched off.
-                int toggled = materials ^ (1 << index);
-                if (toggled != 0) {
-                    materials = toggled;
-                }
-                refresh();
-            }).bounds(left + 12 + i * (materialWidth + 4), rowY(2), materialWidth, 20).build());
-        }
+        // What it is built from: one block, picked from every block that has stairs to go with it.
+        materialButton = addRenderableWidget(Button.builder(materialLabel(), button -> minecraft.setScreen(new SeedPickerScreen(this,
+                Component.translatable("screen.projecthivemind.tower.custom_title"),
+                item -> com.projecthivemind.entity.HiveWorker.fillBlock(item) != null && TowerSet.stairsFor(item) != null, item -> {
+                    if (item != null) {
+                        customBlock = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
+                    }
+                }))).bounds(left + 12, rowY(2), WIDTH - 24, 20).build());
         // The height (or depth, for a shaft) is typed in: any whole number from the least to the most.
         heightBox = addRenderableWidget(new net.minecraft.client.gui.components.EditBox(font, left + 12, rowY(3), 60, 20,
                 Component.translatable("screen.projecthivemind.tower.height")));
@@ -118,10 +123,11 @@ public class BuildTowerScreen extends Screen {
                 tag.putBoolean("Walls", walls);
                 tag.putBoolean("Torches", torches);
                 tag.putInt("Materials", materials);
+                tag.putString("CustomBlock", customBlock);
                 PacketDistributor.sendToServer(new com.projecthivemind.network.UpdateConstructionPayload(editing, tag));
             } else {
                 PacketDistributor.sendToServer(new BuildTowerPayload(workers, pos, materials, buildHeight(),
-                        BuildTowerPayload.pack(walls, currentDirection(), shape, torches)));
+                        BuildTowerPayload.pack(walls, currentDirection(), shape, torches), customBlock));
             }
             onClose();
         }).bounds(left + 12, top + HEIGHT - 30, (WIDTH - 28) / 2, 20).build());
@@ -163,22 +169,19 @@ public class BuildTowerScreen extends Screen {
         return Math.max(TowerPlan.MIN_HEIGHT, Math.abs(targetY() - baseY));
     }
 
-    /** A material's button text: its name, marked when it is picked. */
-    private Component materialLabel(int index) {
-        boolean picked = (materials & (1 << index)) != 0;
-        return Component.literal(picked ? "[x] " : "[ ] ")
-                .append(Component.translatable("screen.projecthivemind.tower.material." + TowerMaterial.byIndex(index).key()));
+    /** The material button's text: the block the tower is built from. */
+    private Component materialLabel() {
+        net.minecraft.world.item.Item item = com.projecthivemind.build.Construction.customItem(customBlock);
+        return item != null ? item.getDescription() : Component.translatable("screen.projecthivemind.tower.material.custom");
     }
 
     /** The chosen options are the buttons that cannot be pressed; a kind that needs more workers than selected cannot be chosen. */
     private void refresh() {
         for (int i = 0; i < shapeButtons.length; i++) {
             // For a new tower the kind that needs more workers than are selected cannot be chosen; settings being changed can be any (the workers can be added).
-            shapeButtons[i].active = i != shape && (editing != null || workers.size() >= TowerShape.byIndex(i).minWorkers());
+            shapeButtons[i].active = i != shape && (editing != null || workers.isEmpty() || workers.size() >= TowerShape.byIndex(i).minWorkers());
         }
-        for (int i = 0; i < materialButtons.length; i++) {
-            materialButtons[i].setMessage(materialLabel(i));
-        }
+        materialButton.setMessage(materialLabel());
     }
 
     /**

@@ -68,11 +68,19 @@ public final class ClientControl {
     private ClientControl() {
     }
 
-    /** The scout the player controls, or null. */
+    /** The entity id of the scout whose body the player plays (the server says), or -1. */
+    private static int controlledId = -1;
+
+    public static void setControlled(int scoutId) {
+        controlledId = scoutId;
+    }
+
+    /** The scout the player controls, or null. The player's own body is what walks; the scout follows it. */
     @Nullable
     public static HiveScout scout() {
         Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.player != null && minecraft.getCameraEntity() instanceof HiveScout scout && scout.isAlive() ? scout : null;
+        return controlledId >= 0 && minecraft.player != null && minecraft.level != null
+                && minecraft.level.getEntity(controlledId) instanceof HiveScout scout && scout.isAlive() ? scout : null;
     }
 
     /** True while the cursor is out over the scout's view (toggled with the rotate control): the player is commanding units, not playing the scout. */
@@ -183,6 +191,12 @@ public final class ClientControl {
             flags |= options.keyShift.isDown() ? ControlInputPayload.SNEAK : 0;
             flags |= sprinting ? ControlInputPayload.SPRINT : 0;
             flags |= acting && options.keyAttack.isDown() && !ignoreAttack ? ControlInputPayload.ATTACK : 0;
+            // Every press counts, however short (as the game counts them): the game's own attack is turned away, so the presses are ours to take.
+            boolean clicked = false;
+            while (options.keyAttack.consumeClick()) {
+                clicked |= acting && !ignoreAttack;
+            }
+            flags |= clicked ? ControlInputPayload.ATTACK_CLICK : 0;
             flags |= acting && options.keyUse.isDown() ? ControlInputPayload.USE : 0;
         }
         PacketDistributor.sendToServer(new ControlInputPayload(forward, strafe, flags, player.getYRot(), player.getXRot()));
@@ -211,31 +225,20 @@ public final class ClientControl {
     }
 
     /**
-     * The player's own entity is only a camera: its keys must not move it, and above all must not sneak, since a sneaking spectator comes out
-     * of the entity it is watching. What the player presses goes to the scout instead.
+     * The player's own body walks the scout about, with the game's own movement and none of the old delay. In the first person the scout
+     * is not drawn (the view is inside it); in the third person the body is not drawn, the scout is.
      */
     @SubscribeEvent
-    static void onMovementInput(MovementInputUpdateEvent event) {
-        if (!active()) {
-            return;
+    static void onRenderScout(net.neoforged.neoforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
+        if (event.getEntity() instanceof HiveScout scout && scout == scout() && Minecraft.getInstance().options.getCameraType().isFirstPerson()) {
+            event.setCanceled(true);
         }
-        var input = event.getInput();
-        input.up = false;
-        input.down = false;
-        input.left = false;
-        input.right = false;
-        input.forwardImpulse = 0.0F;
-        input.leftImpulse = 0.0F;
-        input.jumping = false;
-        input.shiftKeyDown = false;
     }
 
-    /** Sprinting widens the view, as it does for a player (the game only knows the player's own sprinting, and the player is a camera). */
     @SubscribeEvent
-    static void onFov(net.neoforged.neoforge.client.event.ComputeFovModifierEvent event) {
-        HiveScout scout = scout();
-        if (scout != null && scout.isSprinting()) {
-            event.setNewFovModifier(event.getNewFovModifier() * (float) Mth.lerp(Minecraft.getInstance().options.fovEffectScale().get(), 1.0D, 1.15D));
+    static void onRenderBody(net.neoforged.neoforge.client.event.RenderPlayerEvent.Pre event) {
+        if (event.getEntity() == Minecraft.getInstance().player && active()) {
+            event.setCanceled(true);
         }
     }
 
@@ -283,6 +286,7 @@ public final class ClientControl {
         ClientRecipes.clear();
         wasActive = false;
         cursorMode = false;
+        controlledId = -1;
         java.util.Arrays.fill(STACKS, ItemStack.EMPTY);
         java.util.Arrays.fill(COUNTS, 0);
     }

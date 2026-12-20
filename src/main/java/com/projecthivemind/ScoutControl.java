@@ -14,6 +14,7 @@ import com.projecthivemind.entity.HiveHeart;
 import com.projecthivemind.entity.HiveScout;
 import com.projecthivemind.network.ControlHotbarPayload;
 import com.projecthivemind.network.ControlInputPayload;
+import com.projecthivemind.network.ControlStatePayload;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -56,7 +57,7 @@ public final class ScoutControl {
     /** How far a block can be reached from the scout's eyes, in blocks (a survival player's block reach). */
     public static final double BLOCK_REACH = 4.5D;
     /** How far a mob can be hit from the scout's eyes (a survival player's attack reach). */
-    public static final double ENTITY_REACH = 3.0D;
+    public static final double ENTITY_REACH = 3.4D;
     /** Ticks between repeated placings while the use button is held (a player's right-click delay). */
     private static final int USE_REPEAT_TICKS = 4;
     /** Ticks after a block breaks before the next one starts breaking (a player's is 5). */
@@ -64,6 +65,10 @@ public final class ScoutControl {
     /** The input the client sent is dropped if it is older than this: a scout does not run on by itself when the client stops talking. */
     private static final int STALE_INPUT_TICKS = 5;
     private static final int HOTBAR_SYNC_INTERVAL = 5;
+    /** A click waits this long for a weapon to be taken up before it is forgotten. */
+    private static final int CLICK_KEEP_TICKS = 6;
+    /** The weapon stays in the hand this long after the last mob was in the crosshair. */
+    private static final int WEAPON_KEEP_TICKS = 30;
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
 
@@ -88,6 +93,18 @@ public final class ScoutControl {
         boolean weaponHeld;
         /** A tool from the hive is in the hand for the block being broken, so an empty hand means it broke. */
         boolean toolHeld;
+        /** What the body's own hand held before it held the scout's, and which slot: put back when control ends. */
+        ItemStack savedHand = ItemStack.EMPTY;
+        int handSlot;
+        /** The press of the attack button is new (a click), as opposed to held. */
+        boolean attackWasHeld;
+        /** A click that has not hit anything yet (it waits for the weapon to be taken up), and how old it is. */
+        boolean clickPending;
+        int clickAge;
+        /** Ticks the hive's weapon stays in the hand after the last mob was in the crosshair, so a mob that moves about is not a new weapon each time. */
+        int weaponGrace;
+        /** Ticks to wait after taking up a weapon before hitting: the body's attack damage follows what it holds a tick later. */
+        int weaponWait;
         List<ItemStack> lastSent = List.of();
         List<Integer> lastCounts = List.of();
         int lastSentSelected = -1;
@@ -151,7 +168,15 @@ public final class ScoutControl {
         scout.refreshHand();
         SESSIONS.put(player.getUUID(), session);
         scout.setDrive(new HiveScout.Drive(0.0F, 0.0F, false, false, false, scout.getYRot(), scout.getXRot()));
-        player.setCamera(scout);
+        // The player's own body becomes the scout's: solid, in the scout's place and facing as it faces, walking with the game's own movement.
+        HivemindManager.forceMode(player, net.minecraft.world.level.GameType.ADVENTURE);
+        player.teleportTo(player.serverLevel(), scout.getX(), scout.getY(), scout.getZ(), scout.getYRot(), scout.getXRot());
+        player.setDeltaMovement(Vec3.ZERO);
+        player.fallDistance = 0.0F;
+        scout.followBody(player);
+        session.handSlot = player.getInventory().selected;
+        session.savedHand = player.getInventory().items.get(session.handSlot);
+        PacketDistributor.sendToPlayer(player, new ControlStatePayload(scout.getId()));
         syncHotbar(player, session, heart, true);
     }
 
@@ -166,9 +191,13 @@ public final class ScoutControl {
         if (ownHeart != null) {
             ownHeart.setScoutSelected(0);
         }
-        player.setCamera(null);
+        PacketDistributor.sendToPlayer(player, new ControlStatePayload(-1));
+        restoreHand(player, session);
+        // The body is the camera again (a spectator).
+        HivemindManager.refresh(player);
         if (found instanceof HiveScout scout) {
             clearCracks(scout, session);
+            scout.followBody(null);
             scout.setDrive(null);
             if (scout.isAlive()) {
                 // Back to the strategy view, a little way off the scout, looking at it.
@@ -180,6 +209,38 @@ public final class ScoutControl {
         player.teleportTo(player.serverLevel(), player.getX(), player.getY() + 6.0D, player.getZ(), player.getYRot(), 35.0F);
     }
 
+    /**
+     * The body holds what the scout holds, so that its attacks are the game's own (the damage, the cooldown, the sounds are the player's
+     * code, which reads the player's hand). The very same stack, so wear on it is the scout's wear.
+     */
+    private static void syncBodyHand(ServerPlayer player, Session session, HiveScout scout) {
+        net.minecraft.world.entity.player.Inventory inventory = player.getInventory();
+        if (inventory.items.get(session.handSlot) != scout.getMainHandItem()) {
+            inventory.items.set(session.handSlot, scout.getMainHandItem());
+        }
+    }
+
+    private static void restoreHand(ServerPlayer player, Session session) {
+        player.getInventory().items.set(session.handSlot, session.savedHand);
+        session.savedHand = ItemStack.EMPTY;
+    }
+
+    /** True while the body's own attack is being made by this class (the game's attack event is otherwise turned away). */
+    private static boolean bodyAttacking;
+
+    public static boolean isBodyAttacking() {
+        return bodyAttacking;
+    }
+
+    /** The scout swings, and so does the body (its swing is what the player sees in first person). */
+    private static void swing(HiveScout scout) {
+        scout.swing(InteractionHand.MAIN_HAND);
+        ServerPlayer body = scout.controller();
+        if (body != null) {
+            body.swing(InteractionHand.MAIN_HAND, true);
+        }
+    }
+
     /** The player left the game: nothing keeps controlling a scout for them. */
     public static void onLogout(ServerPlayer player) {
         Session session = SESSIONS.remove(player.getUUID());
@@ -187,9 +248,57 @@ public final class ScoutControl {
         if (session != null && logoutHeart != null) {
             logoutHeart.setScoutSelected(0);
         }
+        if (session != null) {
+            restoreHand(player, session);
+            // Saved as the camera, not as an adventurer.
+            HivemindManager.refresh(player);
+        }
         if (session != null && player.serverLevel().getEntity(session.scoutId) instanceof HiveScout scout) {
             clearCracks(scout, session);
+            scout.followBody(null);
             scout.setDrive(null);
+        }
+    }
+
+    /**
+     * The body of a player who plays a scout was hit: the scout takes it. Only what comes from something (a mob, an arrow), a fall or the void:
+     * the weather of the place (water, fire, lava, walls) hits the scout itself, standing where the body stands.
+     */
+    public static void forwardDamage(ServerPlayer player, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        HiveScout scout = controlled(player);
+        if (scout == null || source.getEntity() == scout) {
+            return;
+        }
+        if (source.getEntity() != null || source.is(net.minecraft.world.damagesource.DamageTypes.FALL)
+                || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            if (scout.hurt(source, amount)) {
+                feelHit(player, source);
+            }
+        }
+    }
+
+    /**
+     * What a hit feels like to the player who plays the scout: the body is knocked back (the scout follows it), the camera tilts and flashes red,
+     * and the hurt sound plays, as for a player who is hit. The body takes no damage itself.
+     */
+    private static void feelHit(ServerPlayer player, net.minecraft.world.damagesource.DamageSource source) {
+        player.serverLevel().broadcastDamageEvent(player, source);
+        net.minecraft.world.phys.Vec3 from = source.getSourcePosition();
+        if (from == null) {
+            return;
+        }
+        double dx = from.x - player.getX();
+        double dz = from.z - player.getZ();
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket(player.getId(),
+                (float) (Mth.atan2(dz, dx) * (180.0D / Math.PI) - player.getYRot())));
+        if (source.getEntity() != null) {
+            double strength = 0.4D;
+            if (source.getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker) {
+                strength += attacker.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_KNOCKBACK);
+            }
+            // Away from whatever hit it (a shot pushes along its flight, which the position of the shooter gives well enough).
+            player.knockback(strength, dx, dz);
+            player.hurtMarked = true;
         }
     }
 
@@ -205,6 +314,8 @@ public final class ScoutControl {
         float pitch = Float.isFinite(payload.pitch()) ? Mth.clamp(payload.pitch(), -90.0F, 90.0F) : 0.0F;
         float forward = Float.isFinite(payload.forward()) ? Mth.clamp(payload.forward(), -1.0F, 1.0F) : 0.0F;
         float strafe = Float.isFinite(payload.strafe()) ? Mth.clamp(payload.strafe(), -1.0F, 1.0F) : 0.0F;
+        // A click is kept until a tick has used it, even if another packet arrives first.
+        session.clickPending |= payload.has(ControlInputPayload.ATTACK_CLICK);
         session.input = new ControlInputPayload(forward, strafe, payload.flags(), yaw, pitch);
         session.inputTime = player.level().getGameTime();
     }
@@ -217,6 +328,8 @@ public final class ScoutControl {
             return;
         }
         heart.setScoutSelected(slot);
+        session.weaponHeld = false;
+        session.weaponGrace = 0;
         if (player.serverLevel().getEntity(session.scoutId) instanceof HiveScout scout) {
             scout.refreshHand();
         }
@@ -234,7 +347,8 @@ public final class ScoutControl {
         HiveHeart heart = HivemindManager.findHeart(player);
         HivemindData data = HivemindManager.get(player);
         if (!(player.serverLevel().getEntity(session.scoutId) instanceof HiveScout scout) || !scout.isAlive() || heart == null
-                || data.stage() != HivemindStage.HIVE || data.normalInventory() || player.getCamera() != scout) {
+                || data.stage() != HivemindStage.HIVE || data.normalInventory() || player.isSpectator()
+                || player.level() != scout.level()) {
             boolean died = !(player.serverLevel().getEntity(session.scoutId) instanceof HiveScout alive) || !alive.isAlive();
             stop(player);
             if (died) {
@@ -244,15 +358,27 @@ public final class ScoutControl {
         }
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
-        ControlInputPayload in = now - session.inputTime > STALE_INPUT_TICKS
-                ? new ControlInputPayload(0.0F, 0.0F, 0, session.input.yaw(), session.input.pitch()) : session.input;
-        // With a menu open (the hive's, a chest's) the player is not playing: the scout stands still and does nothing.
+        // The body walks by itself (see HiveScout#mirror); what is sent is only the buttons. Where it looks is the body's own, with no delay.
+        ControlInputPayload sent = now - session.inputTime > STALE_INPUT_TICKS
+                ? new ControlInputPayload(0.0F, 0.0F, 0, 0.0F, 0.0F) : session.input;
+        boolean sneaking = player.isShiftKeyDown();
+        int flags = sent.flags() | (sneaking ? ControlInputPayload.SNEAK : 0);
+        ControlInputPayload in = new ControlInputPayload(0.0F, 0.0F, flags, player.getYRot(), Mth.clamp(player.getXRot(), -90.0F, 90.0F));
+        // With a menu open (the hive's, a chest's) the player is not playing: the scout does nothing.
         boolean busy = player.containerMenu != player.inventoryMenu;
         if (busy) {
-            in = new ControlInputPayload(0.0F, 0.0F, 0, in.yaw(), in.pitch());
+            in = new ControlInputPayload(0.0F, 0.0F, sneaking ? ControlInputPayload.SNEAK : 0, in.yaw(), in.pitch());
         }
-        scout.setDrive(new HiveScout.Drive(in.forward(), in.strafe(), in.has(ControlInputPayload.JUMP), in.has(ControlInputPayload.SNEAK),
-                in.has(ControlInputPayload.SPRINT), in.yaw(), in.pitch()));
+        // The body is only a body: it is never hungry or hurt, whatever it does (what hits it hits the scout, see forwardDamage).
+        player.getFoodData().setFoodLevel(20);
+        player.getFoodData().setSaturation(5.0F);
+        player.setHealth(player.getMaxHealth());
+        scout.setDrive(new HiveScout.Drive(0.0F, 0.0F, false, sneaking, false, in.yaw(), in.pitch()));
+        scout.followPlayer();
+        syncBodyHand(player, session, scout);
+        if (session.weaponWait > 0) {
+            session.weaponWait--;
+        }
 
         if (session.breakDelay > 0) {
             session.breakDelay--;
@@ -269,15 +395,23 @@ public final class ScoutControl {
         BlockHitResult blockHit = level.clip(new ClipContext(eye, eye.add(look.scale(BLOCK_REACH)), ClipContext.Block.OUTLINE,
                 ClipContext.Fluid.NONE, scout));
         boolean blockFound = blockHit.getType() == HitResult.Type.BLOCK;
-        EntityHitResult entityHit = pickEntity(level, scout, eye, look, blockFound ? Math.sqrt(blockHit.getLocation().distanceToSqr(eye)) : BLOCK_REACH);
+        EntityHitResult entityHit = pickEntity(level, scout, player, eye, look, blockFound ? Math.sqrt(blockHit.getLocation().distanceToSqr(eye)) : BLOCK_REACH);
 
-        boolean attacking = in.has(ControlInputPayload.ATTACK) && !busy;
+        if (session.clickPending && ++session.clickAge > CLICK_KEEP_TICKS || busy) {
+            session.clickPending = false;
+        }
+        if (!session.clickPending) {
+            session.clickAge = 0;
+        }
+        boolean attacking = (in.has(ControlInputPayload.ATTACK) || session.clickPending) && !busy;
+        boolean freshAttack = session.clickPending || (attacking && !session.attackWasHeld);
+        session.attackWasHeld = attacking;
         boolean working = false;
         boolean hittingMob = false;
         if (attacking) {
             if (entityHit != null) {
                 stopBreaking(scout, session);
-                working = attack(session, heart, scout, entityHit.getEntity());
+                working = attack(session, heart, scout, player, entityHit.getEntity(), freshAttack);
                 hittingMob = working;
             } else if (blockFound) {
                 working = breakBlock(session, heart, scout, level, blockHit.getBlockPos());
@@ -287,10 +421,12 @@ public final class ScoutControl {
         } else {
             stopBreaking(scout, session);
         }
-        if (!hittingMob) {
+        if (hittingMob) {
+            session.weaponGrace = WEAPON_KEEP_TICKS;
+        } else if (session.weaponGrace > 0 && --session.weaponGrace == 0) {
             session.weaponHeld = false;
         }
-        scout.setControlWork(working);
+        scout.setControlWork(working || (session.weaponHeld && session.weaponGrace > 0));
 
         boolean using = in.has(ControlInputPayload.USE) && !busy;
         boolean fresh = !session.useWasHeld;
@@ -314,6 +450,7 @@ public final class ScoutControl {
             }
         }
         session.useWasHeld = using;
+        syncBodyHand(player, session, scout);
 
         if (now % HOTBAR_SYNC_INTERVAL == 0) {
             syncHotbar(player, session, heart, false);
@@ -323,32 +460,42 @@ public final class ScoutControl {
     // ---- hitting things ----
 
     @Nullable
-    private static EntityHitResult pickEntity(ServerLevel level, HiveScout scout, Vec3 eye, Vec3 look, double blockDistance) {
+    private static EntityHitResult pickEntity(ServerLevel level, HiveScout scout, ServerPlayer body, Vec3 eye, Vec3 look, double blockDistance) {
         double reach = Math.min(ENTITY_REACH, blockDistance);
         Vec3 end = eye.add(look.scale(reach));
         AABB box = scout.getBoundingBox().expandTowards(look.scale(reach)).inflate(1.0D);
         return ProjectileUtil.getEntityHitResult(scout, eye, end, box,
-                entity -> !entity.isSpectator() && entity.isPickable() && !HiveAttacks.spares(entity), reach * reach);
+                entity -> entity != body && !entity.isSpectator() && entity.isPickable() && !HiveAttacks.spares(entity), reach * reach);
     }
 
-    /** Hit the mob with the hive's best weapon, as often as the weapon allows. True while there is something to hit. */
-    private static boolean attack(Session session, HiveHeart heart, HiveScout scout, Entity target) {
+    /**
+     * Hit the mob as a player does, with the hive's best weapon: it is the body that attacks (the game's own attack: damage by the weapon and
+     * how far its cooldown has come, criticals, sweeping, knockback and the sounds). A click hits at once, however little the weapon has
+     * recharged (a weak hit); holding the button hits again whenever the weapon is fully recharged. True while there is something to hit.
+     */
+    private static boolean attack(Session session, HiveHeart heart, HiveScout scout, ServerPlayer player, Entity target, boolean fresh) {
         if (!(target instanceof LivingEntity living) || !living.isAlive()) {
             return false;
         }
         if (!session.weaponHeld) {
             scout.holdBestWeapon(heart);
             session.weaponHeld = true;
+            session.weaponWait = 2;
+            syncBodyHand(player, session, scout);
         }
-        if (session.attackCooldown <= 0) {
-            ItemStack weapon = scout.getMainHandItem();
-            scout.swing(InteractionHand.MAIN_HAND);
-            boolean hit = scout.doHurtTarget(living);
-            heart.food().exhaust(HiveFood.ATTACK);
-            if (hit && !weapon.isEmpty()) {
-                weapon.getItem().postHurtEnemy(weapon, living, scout);
+        if (session.weaponWait > 0) {
+            return true;
+        }
+        if (fresh || player.getAttackStrengthScale(0.5F) >= 1.0F) {
+            session.clickPending = false;
+            swing(scout);
+            bodyAttacking = true;
+            try {
+                player.attack(living);
+            } finally {
+                bodyAttacking = false;
             }
-            session.attackCooldown = Math.max(4, (int) Math.round(20.0D / HiveEquipment.attackSpeed(weapon)));
+            heart.food().exhaust(HiveFood.ATTACK);
         }
         return true;
     }
@@ -374,6 +521,8 @@ public final class ScoutControl {
             session.breaking = pos.immutable();
             session.breakingState = state;
             scout.holdBestToolFor(heart, state, pos);
+            session.weaponHeld = false;
+            session.weaponGrace = 0;
             session.toolHeld = scout.holdsHiveTool();
         }
         ItemStack tool = scout.getMainHandItem();
@@ -388,7 +537,7 @@ public final class ScoutControl {
         }
         float progress = heart.addDigProgress(pos, speed / hardness / (correct ? 30.0F : 100.0F));
         if (scout.tickCount % 4 == 0) {
-            scout.swing(InteractionHand.MAIN_HAND);
+            swing(scout);
         }
         level.destroyBlockProgress(scout.getId(), pos, Math.min(9, (int) (progress * 10.0F)));
         if (progress >= 1.0F) {

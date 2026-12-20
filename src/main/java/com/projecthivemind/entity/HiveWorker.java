@@ -546,6 +546,11 @@ public class HiveWorker extends Skeleton implements HiveUnit {
     }
 
     /** True while this worker has work on a construction: a bridge, a staircase, or a tower or shaft. That outranks staying inside the border. */
+    /** True while this worker is on its way to put down a construction portal (that may be outside the border). */
+    public boolean placingSite() {
+        return action != null && action.kind() == UnitAction.Kind.CONSTRUCTION_SITE;
+    }
+
     public boolean onConstruction() {
         return bridge != null || staircase != null || hasConstructionTower();
     }
@@ -635,7 +640,7 @@ public class HiveWorker extends Skeleton implements HiveUnit {
 
         // Above everything else: a unit told to stay inside the hive border does.
         // (Not while the worker is on a construction: that comes first, even if it is outside the border.)
-        this.goalSelector.addGoal(0, new StayInsideGoal(this, () -> behavior.stayInside() && !inTeam() && !onConstruction()));
+        this.goalSelector.addGoal(0, new StayInsideGoal(this, () -> behavior.stayInside() && !inTeam() && !onConstruction() && !placingSite()));
         // The last thing a unit does: when idle and set to, walk about inside the border.
         this.goalSelector.addGoal(5, new WanderInsideGoal(this, () -> behavior.wander()));
         // After that, when idle inside the border and not wandering: stand in the Heart.
@@ -644,6 +649,7 @@ public class HiveWorker extends Skeleton implements HiveUnit {
         this.goalSelector.addGoal(0, new TeamFollowGoal(this));
         // The highest priority a worker has: run from hostile mobs, when set to.
         this.goalSelector.addGoal(0, new WorkerFleeGoal(this));
+        this.goalSelector.addGoal(1, new WorkerSiteGoal(this));
         this.goalSelector.addGoal(2, new WorkerDigGoal(this));
         this.goalSelector.addGoal(2, new InteractBlockGoal(this));
         this.goalSelector.addGoal(2, new WorkerTorchGoal(this));

@@ -28,6 +28,57 @@ public final class Constructions {
         return list;
     }
 
+    /**
+     * A construction portal that has been put down but not yet been told what to build: its block is in the world, and the Constructions tab
+     * is where it is configured (which turns it into a {@link Construction} on the same block). Saved.
+     */
+    public record Site(ResourceKey<Level> dimension, BlockPos pos) {
+    }
+
+    private final List<Site> sites = new ArrayList<>();
+
+    public List<Site> sites() {
+        return sites;
+    }
+
+    @Nullable
+    public Site siteAt(ResourceKey<Level> dimension, BlockPos pos) {
+        for (Site site : sites) {
+            if (site.dimension().equals(dimension) && site.pos().equals(pos)) {
+                return site;
+            }
+        }
+        return null;
+    }
+
+    /** Constructions and sites together: what the limit counts. */
+    public int total() {
+        return list.size() + sites.size();
+    }
+
+    public ListTag saveSites() {
+        ListTag tag = new ListTag();
+        for (Site site : sites) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("Dimension", site.dimension().location().toString());
+            entry.put("Pos", net.minecraft.nbt.NbtUtils.writeBlockPos(site.pos()));
+            tag.add(entry);
+        }
+        return tag;
+    }
+
+    public void loadSites(ListTag tag) {
+        sites.clear();
+        for (Tag entry : tag) {
+            CompoundTag compound = (CompoundTag) entry;
+            net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(compound.getString("Dimension"));
+            BlockPos pos = net.minecraft.nbt.NbtUtils.readBlockPos(compound, "Pos").orElse(null);
+            if (id != null && pos != null) {
+                sites.add(new Site(ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, id), pos));
+            }
+        }
+    }
+
     @Nullable
     public Construction at(ResourceKey<Level> dimension, BlockPos pos) {
         for (Construction construction : list) {

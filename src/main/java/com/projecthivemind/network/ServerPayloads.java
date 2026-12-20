@@ -214,6 +214,12 @@ public final class ServerPayloads {
         }
     }
 
+    public static void onPlaceConstructionSite(com.projecthivemind.network.PlaceConstructionSitePayload payload, IPayloadContext context) {
+        if (context.player() instanceof ServerPlayer player) {
+            HiveActions.placeConstructionSite(player, payload);
+        }
+    }
+
     public static void onFocusUnit(FocusUnitPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
             HivemindManager.focusUnit(player, payload.unitId());

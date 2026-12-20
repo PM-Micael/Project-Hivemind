@@ -61,10 +61,7 @@ public final class ControlHands {
         player.xBobO = player.xBob;
         player.xBob += (player.getXRot() - player.xBob) * 0.5F;
         player.yBob += (player.getYRot() - player.yBob) * 0.5F;
-        // The swing, as far through as the scout's is (the player's own swing ticks along and is overwritten each tick).
-        player.swingingArm = scout.swingingArm;
-        player.oAttackAnim = scout.oAttackAnim;
-        player.attackAnim = scout.attackAnim;
+        // (The swing is the player's own: the body swings when the scout does, the server sends it.)
         // Drawing a bow, eating, blocking: the player's hand does what the scout's does.
         if (scout.isUsingItem()) {
             // (The player's own "using" state is what the first-person animation reads; the game also ends it itself whenever the use key is

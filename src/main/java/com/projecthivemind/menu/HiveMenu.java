@@ -66,6 +66,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     private final boolean hasBrewing;
     private final int handIndex;
     private final int foodIndex;
+    /** The slot under the food slot, where the hive's creep blocks come out. */
+    private final int pooIndex;
     private final int enchantStart;
     private final int enchantEnd;
     private final int jukeboxStart;
@@ -348,12 +350,12 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     public HiveMenu(int containerId, Inventory inventory, int totalStorageSlots) {
         this(containerId, inventory, null, new StorageScroll(null, totalStorageSlots), new StorageScroll(null, totalStorageSlots, SCOUT_INV_SLOTS),
                 new SimpleContainer(HiveEquipment.ARMOR_SLOTS.length), new SimpleContainer(HiveEquipment.TOOL_SLOTS),
-                new SimpleContainer(3), new SimpleContainer(5), new SimpleContainer(HiveHeart.SCOUT_HOTBAR_SLOTS), new SimpleContainer(1), new SimpleContainer(1), new com.projecthivemind.entity.HiveStorage(1, () -> TRASH_STACK_MULTIPLIER), new SimpleContainer(HiveEquipment.ARMOR_SLOTS.length), true, true, new SimpleContainerData(DATA_COUNT),
+                new SimpleContainer(3), new SimpleContainer(5), new SimpleContainer(HiveHeart.SCOUT_HOTBAR_SLOTS), new SimpleContainer(1), new com.projecthivemind.entity.HiveStorage(1, () -> 1_000_000), new SimpleContainer(1), new com.projecthivemind.entity.HiveStorage(1, () -> TRASH_STACK_MULTIPLIER), new SimpleContainer(HiveEquipment.ARMOR_SLOTS.length), true, true, new SimpleContainerData(DATA_COUNT),
                 new int[] {-1, -1}, null);
     }
 
     private HiveMenu(int containerId, Inventory inventory, @Nullable SimpleContainer storage, StorageScroll scroll, StorageScroll scoutScroll, SimpleContainer armor,
-                     SimpleContainer tools, SimpleContainer furnace, SimpleContainer brewing, SimpleContainer scoutHand, SimpleContainer foodSlot, SimpleContainer jukeboxSlot, SimpleContainer trash, SimpleContainer scoutArmor, boolean hasFurnace, boolean hasBrewing, ContainerData data, int[] view,
+                     SimpleContainer tools, SimpleContainer furnace, SimpleContainer brewing, SimpleContainer scoutHand, SimpleContainer foodSlot, SimpleContainer pooSlot, SimpleContainer jukeboxSlot, SimpleContainer trash, SimpleContainer scoutArmor, boolean hasFurnace, boolean hasBrewing, ContainerData data, int[] view,
                      @Nullable HiveHeart heart) {
         super(ModMenus.HIVE.get(), containerId);
         this.scroll = scroll;
@@ -373,7 +375,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         this.brewingEnd = brewingStart + (hasBrewing ? 5 : 0);
         this.handIndex = brewingEnd;
         this.foodIndex = handIndex + 1;
-        this.enchantStart = foodIndex + 1;
+        this.pooIndex = foodIndex + 1;
+        this.enchantStart = pooIndex + 1;
         this.enchantEnd = enchantStart + 2;
         this.jukeboxStart = enchantEnd;
         this.jukeboxEnd = jukeboxStart + 1;
@@ -423,6 +426,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         this.addSlot(new HiveSlot(scoutHand, 0, STORAGE_X, scoutHandY(scroll.visibleRows()), GROUP_GEAR));
         // The food the hive eats from, under the armor slots: only food goes in.
         this.addSlot(new FoodSlot(foodSlot, 0, ARMOR_X, ARMOR_Y + HiveEquipment.ARMOR_SLOTS.length * 18 + 2));
+        // What the hive makes of what it eats: a creep block for every saturation it uses, under the food slot. Only creep blocks go in.
+        this.addSlot(new PooSlot(pooSlot, 0, ARMOR_X, ARMOR_Y + HiveEquipment.ARMOR_SLOTS.length * 18 + 2 + 18));
         // The enchanting station: the item to enchant, and the lapis lazuli it costs.
         this.addSlot(new EnchantItemSlot(enchantSlots, 0, ENCHANT_ITEM_X, ENCHANT_ITEM_Y));
         this.addSlot(new EnchantLapisSlot(enchantSlots, 1, ENCHANT_ITEM_X, ENCHANT_ITEM_Y + 24));
@@ -631,7 +636,7 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         StorageScroll scroll = new StorageScroll(heart.getStorage(), heart.getStorage().getContainerSize());
         StorageScroll scoutScroll = new StorageScroll(heart.getStorage(), heart.getStorage().getContainerSize(), SCOUT_INV_SLOTS);
         return new HiveMenu(containerId, inventory, heart.getStorage(), scroll, scoutScroll, heart.getArmorGear(), heart.getToolGear(),
-                heart.furnace().items(), heart.brewing().items(), heart.scoutHand(), heart.foodSlot(), heart.jukeboxSlot(), heart.trash(), heart.getScoutArmor(), true,
+                heart.furnace().items(), heart.brewing().items(), heart.scoutHand(), heart.foodSlot(), heart.pooSlot(), heart.jukeboxSlot(), heart.trash(), heart.getScoutArmor(), true,
                 true, data, view, heart);
     }
 
@@ -972,6 +977,11 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     /** The food slot, so the screen can show what goes in it when it is empty. */
     public Slot foodSlot() {
         return this.slots.get(foodIndex);
+    }
+
+    /** The slot the hive's creep blocks come out in, so the screen can show what goes in it when it is empty. */
+    public Slot pooSlot() {
+        return this.slots.get(pooIndex);
     }
 
     /** Delete what is in the trash. */
@@ -2122,6 +2132,23 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         @Override
         public boolean mayPlace(ItemStack stack) {
             return stack.getFoodProperties(player) != null;
+        }
+    }
+
+    /** Where the hive's creep blocks collect: the player takes them out (and may put creep blocks back). It holds a stack of millions. */
+    private class PooSlot extends HiveSlot {
+        PooSlot(Container container, int index, int x, int y) {
+            super(container, index, x, y, GROUP_GEAR);
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return stack.is(com.projecthivemind.ModBlocks.CREEP_BLOCK_ITEM.get());
+        }
+
+        @Override
+        public int getMaxStackSize(ItemStack stack) {
+            return Integer.MAX_VALUE;
         }
     }
 

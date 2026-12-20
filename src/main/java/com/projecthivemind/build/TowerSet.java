@@ -37,6 +37,39 @@ public record TowerSet(List<Item> walls, List<Item> stairs) {
      * hive does not have to hold any of them yet.
      */
     public static Optional<TowerSet> choose(int materials, Container storage, int wallsNeeded, int stairsNeeded) {
+        return choose(materials, storage, wallsNeeded, stairsNeeded, null);
+    }
+
+    /**
+     * The stairs that go with a block (stone bricks with stone brick stairs), or null if the game has none: tried as the block's name with
+     * "_stairs" put on, after taking off a plural s, "_planks" or "_block".
+     */
+    @Nullable
+    public static Item stairsFor(Item block) {
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(block);
+        String path = id.getPath();
+        List<String> stems = new ArrayList<>();
+        stems.add(path);
+        if (path.endsWith("s")) {
+            stems.add(path.substring(0, path.length() - 1));
+        }
+        if (path.endsWith("_planks")) {
+            stems.add(path.substring(0, path.length() - "_planks".length()));
+        }
+        if (path.endsWith("_block")) {
+            stems.add(path.substring(0, path.length() - "_block".length()));
+        }
+        for (String stem : stems) {
+            Optional<Item> item = BuiltInRegistries.ITEM.getOptional(id.withPath(stem + "_stairs"));
+            if (item.isPresent() && item.get() instanceof BlockItem blockItem && blockItem.getBlock() instanceof net.minecraft.world.level.block.StairBlock) {
+                return item.get();
+            }
+        }
+        return null;
+    }
+
+    /** As above, with the block the player picked for the Custom material (null if none). */
+    public static Optional<TowerSet> choose(int materials, Container storage, int wallsNeeded, int stairsNeeded, @Nullable Item custom) {
         List<Item> walls = new ArrayList<>();
         List<Item> stairs = new ArrayList<>();
         for (TowerMaterial material : TowerMaterial.values()) {
@@ -47,6 +80,13 @@ public record TowerSet(List<Item> walls, List<Item> stairs) {
                 case COBBLESTONE -> {
                     walls.add(Items.COBBLESTONE);
                     stairs.add(Items.COBBLESTONE_STAIRS);
+                }
+                case CUSTOM -> {
+                    Item customStairs = custom == null ? null : stairsFor(custom);
+                    if (customStairs != null) {
+                        walls.add(custom);
+                        stairs.add(customStairs);
+                    }
                 }
                 case DEEPSLATE -> {
                     walls.add(Items.COBBLED_DEEPSLATE);

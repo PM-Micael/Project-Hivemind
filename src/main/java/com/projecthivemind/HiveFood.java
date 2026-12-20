@@ -61,6 +61,8 @@ public final class HiveFood {
     private float saturation = 5.0F;
     private float exhaustion;
     private int tickTimer;
+    /** Saturation used up that has not yet made a creep block (a block for each whole point). */
+    private float pooted;
 
     /** Where each unit was last tick, to work out how far it moved. Not saved. */
     private record UnitState(double x, double z, boolean onGround) {
@@ -103,6 +105,16 @@ public final class HiveFood {
         saturation = Mth.clamp(saturation + food.saturation(), 0.0F, (float) foodLevel);
     }
 
+    /** The hive turns what it eats into creep blocks: one for every whole saturation point used, put in the Heart's slot for them. */
+    private void makePoo(HiveHeart heart, float used) {
+        pooted += used;
+        int blocks = (int) pooted;
+        if (blocks > 0) {
+            pooted -= blocks;
+            heart.producePoo(blocks);
+        }
+    }
+
     /** One tick, from the Heart. */
     public void tick(HiveHeart heart, ServerLevel level) {
         Difficulty difficulty = level.getDifficulty();
@@ -118,7 +130,9 @@ public final class HiveFood {
         if (exhaustion > 4.0F) {
             exhaustion -= 4.0F;
             if (saturation > 0.0F) {
-                saturation = Math.max(saturation - 1.0F, 0.0F);
+                float used = Math.min(saturation, 1.0F);
+                saturation -= used;
+                makePoo(heart, used);
             } else if (difficulty != Difficulty.PEACEFUL) {
                 foodLevel = Math.max(foodLevel - 1, 0);
             }

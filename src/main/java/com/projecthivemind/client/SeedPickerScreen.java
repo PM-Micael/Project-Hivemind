@@ -11,6 +11,7 @@ import com.projecthivemind.entity.HiveCollector;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.CommonComponents;
@@ -32,7 +33,12 @@ public class SeedPickerScreen extends Screen {
 
     private final Screen parent;
     private final Consumer<Item> onPick;
+    /** What the list can hold, and the part of it that matches what is typed in the search box. */
+    private final List<Item> all = new ArrayList<>();
     private final List<Item> seeds = new ArrayList<>();
+    private EditBox search;
+    /** Where the grid starts under the panel's top: the title, then the search box. */
+    private static final int GRID_TOP = 48;
 
     /** @param onPick called with the chosen seed, or null to clear it */
     public SeedPickerScreen(Screen parent, HiveCollector.PlantKind kind, Consumer<Item> onPick) {
@@ -47,9 +53,23 @@ public class SeedPickerScreen extends Screen {
         this.onPick = onPick;
         for (Item item : BuiltInRegistries.ITEM) {
             if (filter.test(item)) {
+                all.add(item);
+            }
+        }
+        seeds.addAll(all);
+    }
+
+    /** Keep the items whose name, or registry name, has what was typed in it. */
+    private void applySearch(String text) {
+        String needle = text.trim().toLowerCase(java.util.Locale.ROOT);
+        seeds.clear();
+        for (Item item : all) {
+            if (needle.isEmpty() || new ItemStack(item).getHoverName().getString().toLowerCase(java.util.Locale.ROOT).contains(needle)
+                    || BuiltInRegistries.ITEM.getKey(item).getPath().contains(needle.replace(' ', '_'))) {
                 seeds.add(item);
             }
         }
+        scrollRow = 0;
     }
 
     private int panelWidth() {
@@ -57,8 +77,9 @@ public class SeedPickerScreen extends Screen {
     }
 
     private int panelHeight() {
-        int rows = Math.min(MAX_ROWS, (seeds.size() + COLUMNS - 1) / COLUMNS);
-        return 30 + rows * CELL + 40;
+        // The size of the whole list, not the matches, so the panel does not jump about as it is searched.
+        int rows = Math.min(MAX_ROWS, (all.size() + COLUMNS - 1) / COLUMNS);
+        return GRID_TOP + rows * CELL + 40;
     }
 
     private int left() {
@@ -71,6 +92,12 @@ public class SeedPickerScreen extends Screen {
 
     @Override
     protected void init() {
+        String previous = search == null ? "" : search.getValue();
+        search = addRenderableWidget(new EditBox(font, left() + PADDING, top() + 24, panelWidth() - PADDING * 2, 16, Component.translatable("screen.projecthivemind.search")));
+        search.setHint(Component.translatable("screen.projecthivemind.search").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        search.setResponder(this::applySearch);
+        search.setValue(previous);
+        setInitialFocus(search);
         int buttonY = top() + panelHeight() - 28;
         int half = (panelWidth() - PADDING * 2 - 4) / 2;
         addRenderableWidget(Button.builder(Component.translatable("screen.projecthivemind.seed.none"), button -> choose(null))
@@ -93,7 +120,7 @@ public class SeedPickerScreen extends Screen {
     @Nullable
     private Item seedAt(double mouseX, double mouseY) {
         double x = mouseX - (left() + PADDING);
-        double y = mouseY - (top() + 24);
+        double y = mouseY - (top() + GRID_TOP);
         if (x < 0 || y < 0 || x >= COLUMNS * CELL) {
             return null;
         }
@@ -123,7 +150,7 @@ public class SeedPickerScreen extends Screen {
         Item hovered = seedAt(mouseX, mouseY);
         for (int i = scrollRow * COLUMNS; i < seeds.size() && i < (scrollRow + MAX_ROWS) * COLUMNS; i++) {
             int x = left() + PADDING + (i % COLUMNS) * CELL;
-            int y = top() + 24 + (i / COLUMNS - scrollRow) * CELL;
+            int y = top() + GRID_TOP + (i / COLUMNS - scrollRow) * CELL;
             graphics.fill(x, y, x + CELL - 2, y + CELL - 2, seeds.get(i) == hovered ? 0xFF6B2A2A : 0xFF3A2424);
             graphics.renderItem(new ItemStack(seeds.get(i)), x + 2, y + 2);
         }

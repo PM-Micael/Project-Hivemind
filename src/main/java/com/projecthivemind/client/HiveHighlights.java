@@ -144,7 +144,8 @@ public final class HiveHighlights {
         Minecraft minecraft = Minecraft.getInstance();
         Set<BlockPos> red = ClientActions.blocks();
         BlockPos menuBlock = ContextMenu.targetBlock();
-        if (minecraft.level == null || (red.isEmpty() && menuBlock == null && ClientConstructions.all().isEmpty())) {
+        net.minecraft.world.phys.BlockHitResult picking = ConstructionPicker.hovered();
+        if (minecraft.level == null || (red.isEmpty() && menuBlock == null && picking == null && ClientConstructions.all().isEmpty())) {
             return;
         }
 
@@ -160,6 +161,11 @@ public final class HiveHighlights {
         }
         if (menuBlock != null && !red.contains(menuBlock)) {
             drawBox(minecraft, poseStack, lines, camera, menuBlock, WHITE);
+        }
+        // Picking a spot: the block under the cursor, and the one a construction portal would go in.
+        if (picking != null) {
+            drawBox(minecraft, poseStack, lines, camera, picking.getBlockPos(), WHITE);
+            drawBox(minecraft, poseStack, lines, camera, picking.getBlockPos().relative(picking.getDirection()), GREEN);
         }
         // The constructions: red while no one works on one, yellow while workers do, green once it is done.
         String dimension = minecraft.level.dimension().location().toString();

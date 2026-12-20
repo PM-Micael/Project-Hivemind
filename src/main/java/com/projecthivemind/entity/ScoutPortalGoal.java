@@ -32,7 +32,8 @@ public class ScoutPortalGoal extends Goal {
 
     private boolean hasOrder() {
         UnitAction action = scout.action();
-        return action != null && (action.kind() == UnitAction.Kind.PORTAL || action.kind() == UnitAction.Kind.DEHYDRATOR) && action.pos() != null && action.face() != null;
+        return action != null && (action.kind() == UnitAction.Kind.PORTAL || action.kind() == UnitAction.Kind.DEHYDRATOR)
+                && action.pos() != null && action.face() != null;
     }
 
     @Override

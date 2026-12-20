@@ -102,7 +102,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     private static final int WOODWORK_ROW = 11;
 
     private enum Tab {
-        HIVE, QUESTS, UNITS, TEAM, PORTALS, LOCATIONS, EVOLVE, REDSTONE, FLUIDS, HEART
+        HIVE, QUESTS, UNITS, TEAM, PORTALS, LOCATIONS, EVOLVE, REDSTONE, FLUIDS, HEART, CONSTRUCTIONS
     }
 
     /** The order of the row of unit buttons: the same as the command bar's keys, then the collectors. */
@@ -116,6 +116,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     private Button teamTab;
     private Button portalsTab;
     private Button locationsTab;
+    private Button constructionsTab;
     private Button evolveTab;
     private Button redstoneTab;
     private Button fluidsTab;
@@ -188,13 +189,13 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     private Checkbox workerHeart;
     private Checkbox flattenGround;
     private Checkbox flattenTeam;
-    private Checkbox channelCrops;
-    private Checkbox useBoneMeal;
-    private Checkbox channelSaplings;
+    private ToggleButton channelCrops;
+    private ToggleButton useBoneMeal;
+    private ToggleButton channelSaplings;
     private Checkbox fellTrees;
     private Checkbox workerFlee;
-    private Checkbox useComposter;
-    private Checkbox gatherPollen;
+    private ToggleButton useComposter;
+    private ToggleButton gatherPollen;
     private SeedButton compostButton;
     /** How far the unit page's settings are scrolled up, in pixels; and how far the widgets have been moved for it so far. */
     private int behaviorScroll;
@@ -228,12 +229,18 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         requestedUnit = entityId;
     }
 
+    /** The tab and unit page the menu was left on, so that the next one opens there (this screen is made new every time the menu opens). */
+    private static Tab lastTab = Tab.HIVE;
+    private static UnitKind lastUnitPage = UnitKind.SOLDIER;
+
     /** Kept so that the screen can be swapped for the compact one. */
     private final Inventory inventory;
 
     public HiveScreen(HiveMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.inventory = inventory;
+        this.tab = lastTab;
+        this.unitPage = lastUnitPage;
         // Wide enough for the tabs, with room to spare for more.
         this.imageWidth = 360;
         // Tall enough for a unit's page, whatever the storage size.
@@ -259,6 +266,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         fluidsTab = tabButton(6, Items.CAULDRON, "screen.projecthivemind.hive.tab_fluids", Tab.FLUIDS);
         heartTab = tabButton(7, Items.HONEY_BOTTLE, "screen.projecthivemind.hive.tab_heart", Tab.HEART);
         locationsTab = tabButton(8, Items.COMPASS, "screen.projecthivemind.hive.tab_locations", Tab.LOCATIONS);
+        constructionsTab = tabButton(9, Items.BRICKS, "screen.projecthivemind.hive.tab_constructions", Tab.CONSTRUCTIONS);
         heartSlotBox = heartBox("screen.projecthivemind.heart.slot", HEART_SLOT_Y);
         heartHoneyBox = heartBox("screen.projecthivemind.heart.honey", HEART_HONEY_Y);
         heartHoneyFirst = addRenderableWidget(Checkbox.builder(Component.translatable("screen.projecthivemind.heart.honey_first"), font)
@@ -392,6 +400,10 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
             showTab(Tab.UNITS, requestedPage);
             viewUnit(requested);
         } else {
+            // A tab that is not there (yet) in this hive is not opened on.
+            if ((tab == Tab.PORTALS && !portalsTab.visible) || (tab == Tab.EVOLVE && !evolveTab.visible) || (tab == Tab.REDSTONE && !redstoneTab.visible)) {
+                tab = Tab.HIVE;
+            }
             showTab(tab, unitPage);
         }
     }
@@ -431,7 +443,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         fluidsTab.visible = menu.hasFluids();
         // The tabs after the first three are packed to the left, skipping those that are not there yet.
         int slot = 3;
-        for (Button button : new Button[] {portalsTab, locationsTab, evolveTab, redstoneTab, fluidsTab, heartTab}) {
+        for (Button button : new Button[] {portalsTab, locationsTab, constructionsTab, evolveTab, redstoneTab, fluidsTab, heartTab}) {
             if (button.visible) {
                 button.setX(leftPos + 8 + slot++ * TAB_STEP);
             }
@@ -768,6 +780,8 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     private void showTab(Tab newTab, UnitKind kind) {
         tab = newTab;
         unitPage = kind;
+        lastTab = newTab;
+        lastUnitPage = kind;
         unitListScroll = 0;
         behaviorScroll = 0;
         // Only the Hive tab has slots; on the others they are hidden and cannot be clicked. The server is told, so that
@@ -779,6 +793,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         dragUnit = -1;
         portalsTab.active = newTab != Tab.PORTALS;
         locationsTab.active = newTab != Tab.LOCATIONS;
+        constructionsTab.active = newTab != Tab.CONSTRUCTIONS;
         evolveTab.active = newTab != Tab.EVOLVE;
         redstoneTab.active = newTab != Tab.REDSTONE;
         fluidsTab.active = newTab != Tab.FLUIDS;
@@ -801,6 +816,10 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         if (newTab == Tab.PORTALS) {
             portalScroll = 0;
             refreshPortals(true);
+        } else if (newTab == Tab.CONSTRUCTIONS) {
+            constructionTarget = -1;
+            constructionScroll = 0;
+            refreshConstructions(true);
         } else if (newTab == Tab.LOCATIONS) {
             locationTarget = LOCATION_LIST;
             locationScroll = 0;
@@ -841,7 +860,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         return switch (unitPage) {
             case SOLDIER -> BEHAVIOR_TOP + 6 * BEHAVIOR_ROW;
             case WORKER -> BEHAVIOR_TOP + (WOODWORK_ROW + 4) * BEHAVIOR_ROW;
-            case FEEDER -> BEHAVIOR_TOP + 5 * BEHAVIOR_ROW;
+            case FEEDER -> BEHAVIOR_TOP + 2 * BEHAVIOR_ROW;
             default -> 0;
         };
     }
@@ -1053,6 +1072,9 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         if (tab == Tab.LOCATIONS) {
             refreshLocations(false);
         }
+        if (tab == Tab.CONSTRUCTIONS) {
+            refreshConstructions(false);
+        }
         if (tab == Tab.TEAM) {
             refreshTeam(false);
         }
@@ -1252,6 +1274,63 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         }
     }
 
+    /**
+     * An on/off option drawn as an icon: lit with a green frame when it is on, dimmed when off. What it is and what it does is in its tooltip,
+     * which also says whether it is on.
+     */
+    private static final class ToggleButton extends Button {
+        private final ItemStack icon;
+        private final Component title;
+        private final Component description;
+        private boolean selected;
+
+        ToggleButton(int x, int y, ItemStack icon, String key, Runnable onChange) {
+            super(x, y, 24, 24, Component.empty(), button -> {
+                ToggleButton toggle = (ToggleButton) button;
+                toggle.setSelected(!toggle.selected);
+                onChange.run();
+            }, DEFAULT_NARRATION);
+            this.icon = icon;
+            this.title = Component.translatable(key);
+            this.description = Component.translatable(key + ".desc");
+            refreshTooltip();
+        }
+
+        boolean selected() {
+            return selected;
+        }
+
+        /** Set it without telling anyone (for showing what the unit already has). */
+        void setSelected(boolean value) {
+            selected = value;
+            refreshTooltip();
+        }
+
+        private void refreshTooltip() {
+            Component state = Component.translatable(selected ? "screen.projecthivemind.toggle.on" : "screen.projecthivemind.toggle.off")
+                    .withStyle(selected ? net.minecraft.ChatFormatting.GREEN : net.minecraft.ChatFormatting.RED);
+            setTooltip(Tooltip.create(Component.empty()
+                    .append(title.copy().withStyle(net.minecraft.ChatFormatting.WHITE)).append(Component.literal("  ")).append(state)
+                    .append(Component.literal("\n")).append(description.copy().withStyle(net.minecraft.ChatFormatting.GRAY))));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            super.renderWidget(graphics, mouseX, mouseY, partialTick);
+            graphics.renderItem(icon, getX() + 4, getY() + 4);
+            if (!selected) {
+                // Off: the icon is dimmed.
+                graphics.fill(getX() + 2, getY() + 2, getX() + getWidth() - 2, getY() + getHeight() - 2, 0x99000000);
+            } else {
+                graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), active ? 0xFF55FF55 : 0xFF2C7A2C);
+            }
+        }
+
+        @Override
+        public void renderString(GuiGraphics graphics, Font font, int color) {
+        }
+    }
+
     // ---- the behaviour settings of the viewed unit ----
 
     /**
@@ -1311,15 +1390,16 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
 
         // Feeders: channelling on crops (with bone meal, which only counts while channelling), channelling on saplings, and composters:
         // the box, and at the end of its row the item put in them (chosen from what can be composted).
-        channelCrops = behaviorBox(feederWidgets, 0, "screen.projecthivemind.behavior.channel_crops", this::sendFeederBehavior);
-        channelSaplings = behaviorBox(feederWidgets, 1, "screen.projecthivemind.behavior.channel_saplings", this::sendFeederBehavior);
-        useBoneMeal = behaviorBox(feederWidgets, 2, "screen.projecthivemind.behavior.use_bone_meal", this::sendFeederBehavior);
-        useComposter = behaviorBox(feederWidgets, 3, "screen.projecthivemind.behavior.use_composter", this::sendFeederBehavior);
-        gatherPollen = behaviorBox(feederWidgets, 4, "screen.projecthivemind.behavior.gather_pollen", this::sendFeederBehavior);
-        compostButton = addRenderableWidget(new SeedButton(leftPos + imageWidth - 12 - 22, topPos + BEHAVIOR_TOP + 3 * BEHAVIOR_ROW - 2, 20, 20,
+        channelCrops = behaviorToggle(feederWidgets, 0, Items.WHEAT, "screen.projecthivemind.feeder.channel_crops");
+        channelSaplings = behaviorToggle(feederWidgets, 30, Items.OAK_SAPLING, "screen.projecthivemind.feeder.channel_saplings");
+        useBoneMeal = behaviorToggle(feederWidgets, 60, Items.BONE_MEAL, "screen.projecthivemind.feeder.bone_meal");
+        useComposter = behaviorToggle(feederWidgets, 100, Items.COMPOSTER, "screen.projecthivemind.feeder.composter");
+        // The item the composters are fed with, beside the composter option.
+        compostButton = addRenderableWidget(new SeedButton(leftPos + BEHAVIOR_X + 128, topPos + BEHAVIOR_TOP + 2, 20, 20,
                 this::currentCompost, button -> openCompostPicker()));
         compostButton.setTooltip(Tooltip.create(Component.translatable("screen.projecthivemind.behavior.use_composter.tooltip")));
         feederWidgets.add(compostButton);
+        gatherPollen = behaviorToggle(feederWidgets, 170, Items.HONEYCOMB, "screen.projecthivemind.feeder.pollen");
 
         // Collectors: two planting tasks, crops and saplings. For each, the item (picked from a list) and the soil blocks it is
         // planted on (set in the world). Their rows: the item, how many spots, and a button to clear them.
@@ -1377,6 +1457,13 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         return addRenderableWidget(box);
     }
 
+    /** An icon option at this many pixels from the left of the settings area, in the first row. */
+    private ToggleButton behaviorToggle(List<AbstractWidget> group, int x, net.minecraft.world.item.Item icon, String key) {
+        ToggleButton toggle = new ToggleButton(leftPos + BEHAVIOR_X + x, topPos + BEHAVIOR_TOP, new ItemStack(icon), key, this::sendFeederBehavior);
+        group.add(toggle);
+        return addRenderableWidget(toggle);
+    }
+
     private void setBehaviorEnabled(boolean enabled) {
         for (List<AbstractWidget> group : List.of(soldierWidgets, workerWidgets, collectorWidgets, feederWidgets)) {
             for (AbstractWidget widget : group) {
@@ -1428,11 +1515,12 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
             }
             case FEEDER -> {
                 FeederBehavior feeder = FeederBehavior.from(flags, radii);
-                setChecked(channelCrops, feeder.channelCrops());
-                setChecked(channelSaplings, feeder.channelSaplings());
-                setChecked(useBoneMeal, feeder.useBoneMeal());
-                setChecked(useComposter, feeder.useComposter());
-                setChecked(gatherPollen, feeder.gatherPollen());
+                channelCrops.setSelected(feeder.channelCrops());
+                channelSaplings.setSelected(feeder.channelSaplings());
+                useBoneMeal.setSelected(feeder.useBoneMeal());
+                useComposter.setSelected(feeder.useComposter());
+                gatherPollen.setSelected(feeder.gatherPollen());
+                useBoneMeal.active = channelCrops.selected() || channelSaplings.selected();
             }
             case COLLECTOR -> {
                 // The tasks come with the unit list; the tick box is a setting.
@@ -1518,7 +1606,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
         super.render(graphics, mouseX, mouseY, partialTick);
         drawTotemStatus(graphics, mouseX, mouseY);
         // The head being dragged to another team follows the cursor.
-        SyncUnitsPayload.Entry dragged = dragUnit >= 0 && tab == Tab.TEAM ? ClientUnits.entry(dragUnit) : null;
+        SyncUnitsPayload.Entry dragged = dragUnit >= 0 && (tab == Tab.TEAM || tab == Tab.CONSTRUCTIONS) ? ClientUnits.entry(dragUnit) : null;
         if (dragged != null) {
             UnitKind dragKind = UnitKind.values()[dragged.kind()];
             graphics.pose().pushPose();
@@ -1908,6 +1996,11 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
                     // The trash: a reddish slot with a cross, so it reads as where things are thrown away.
                     graphics.drawString(font, "\u00D7", x + 8 - font.width("\u00D7") / 2, y + 4, 0xFFAA5555, false);
                 }
+                if (slot == menu.pooSlot() && !slot.hasItem()) {
+                    // The empty slot for the creep blocks the hive makes: a faint creep block.
+                    graphics.renderFakeItem(new ItemStack(com.projecthivemind.ModBlocks.CREEP_BLOCK_ITEM.get()), x, y);
+                    graphics.fill(x, y, x + 16, y + 16, 0xB0000000 | (SLOT_FILL & 0xFFFFFF));
+                }
                 if (slot == menu.foodSlot() && !slot.hasItem()) {
                     // The empty food slot shows what goes in it, as a faint outline of a piece of food.
                     graphics.renderFakeItem(foodOutline, x, y);
@@ -2040,6 +2133,11 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
             evolveScroll = Math.max(0, Math.min(evolveDoneRows() - evolveVisibleRows(), evolveScroll - (int) Math.signum(scrollY)));
             return true;
         }
+        if (tab == Tab.CONSTRUCTIONS && constructionTarget < 0 && ClientConstructions.all().size() > constructionRows()) {
+            constructionScroll -= (int) Math.signum(scrollY);
+            refreshConstructions(true);
+            return true;
+        }
         if (tab == Tab.LOCATIONS && locationTarget == LOCATION_LIST && ClientLocations.all().size() > locationRows()) {
             locationScroll -= (int) Math.signum(scrollY);
             refreshLocations(true);
@@ -2075,6 +2173,7 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
             case TEAM -> renderTeam(graphics);
             case PORTALS -> renderPortals(graphics);
             case LOCATIONS -> renderLocations(graphics);
+            case CONSTRUCTIONS -> renderConstructions(graphics);
             case EVOLVE -> renderEvolve(graphics);
             case REDSTONE -> renderRedstone(graphics);
             case FLUIDS -> renderFluids(graphics);
@@ -2226,6 +2325,12 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
     /** Letting go of a dragged head over a row of the Team tab moves the unit to that team (or out of them, over the last row). */
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (dragUnit >= 0 && button == 0 && tab == Tab.CONSTRUCTIONS) {
+            int unit = dragUnit;
+            dragUnit = -1;
+            dropWorker(unit, mouseX, mouseY);
+            return true;
+        }
         if (dragUnit >= 0 && button == 0) {
             int unit = dragUnit;
             dragUnit = -1;
@@ -2956,6 +3061,259 @@ public class HiveScreen extends AbstractContainerScreen<HiveMenu> {
                 UNIT_LIST_X, PORTAL_TOP - 16, 0xFFDD55, false);
         if (locationScouts().isEmpty()) {
             graphics.drawString(font, Component.translatable("screen.projecthivemind.locations.no_scouts"), UNIT_LIST_X + 4, PORTAL_TOP + 10, 0x909090, false);
+        }
+    }
+
+    // ---- the Constructions tab ----
+
+    private static final int CONSTRUCTION_ROW = 22;
+    private static final int CONSTRUCTION_LABEL_WIDTH = 280;
+
+    /** The Constructions tab is on the list (-1), or on the page of the construction with this index in {@link ClientConstructions#all()}. */
+    private int constructionTarget = -1;
+    private int constructionScroll;
+    private List<Object> constructionKey = List.of();
+
+    /** The strip along the bottom of the list: the workers that are on no construction. */
+    private static final int CONSTRUCTION_STRIP = 46;
+    private static final int CONSTRUCTION_LABEL_WIDTH_WITH_HEADS = 150;
+
+    private int constructionRows() {
+        return Math.max(1, (imageHeight - PORTAL_TOP - 14 - CONSTRUCTION_STRIP) / CONSTRUCTION_ROW);
+    }
+
+    /** The workers on no construction, by entity id. */
+    private static List<Integer> freeWorkers() {
+        java.util.Set<Integer> busy = new java.util.HashSet<>();
+        for (com.projecthivemind.network.SyncConstructionsPayload.Info info : ClientConstructions.all()) {
+            busy.addAll(info.workerIds());
+        }
+        List<Integer> free = new ArrayList<>();
+        for (SyncUnitsPayload.Entry entry : ClientUnits.all()) {
+            if (entry.kind() == UnitKind.WORKER.ordinal() && !busy.contains(entry.entityId())) {
+                free.add(entry.entityId());
+            }
+        }
+        return free;
+    }
+
+    /** Which construction (its index in the list) this point, in the panel's own coordinates, is over a row of; or -1. */
+    private int constructionRowAt(double x, double y) {
+        if (x < UNIT_LIST_X - 4 || x > imageWidth - 8 || y < PORTAL_TOP - 1) {
+            return -1;
+        }
+        int row = (int) ((y - PORTAL_TOP) / CONSTRUCTION_ROW);
+        int index = constructionScroll + row;
+        return row < constructionRows() && index < ClientConstructions.all().size() ? index : -1;
+    }
+
+    private boolean overConstructionStrip(double x, double y) {
+        return x >= UNIT_LIST_X - 4 && x <= imageWidth - 8 && y >= imageHeight - CONSTRUCTION_STRIP - 2 && y <= imageHeight - 4;
+    }
+
+    private UnitIconButton workerHead(int id, int x, int y) {
+        Component name = Component.translatable("screen.projecthivemind.unit.numbered", Component.translatable("unit.projecthivemind.worker"), ClientUnits.numberOf(id));
+        // Pressing a head picks it up; letting go over a construction (see mouseReleased) puts the worker on it.
+        UnitIconButton head = new UnitIconButton(x, y, TEAM_HEAD, TEAM_HEAD, name, () -> unitEntity(id, UnitKind.WORKER), UnitKind.WORKER, () -> dragUnit == id,
+                pressed -> dragUnit = id);
+        head.setTooltip(Tooltip.create(name.copy().append(Component.translatable("screen.projecthivemind.constructions.drag"))));
+        return head;
+    }
+
+    /** Letting go of a worker's head: over a construction it goes to work there; over the strip at the bottom it is taken off its construction. */
+    private void dropWorker(int unit, double mouseX, double mouseY) {
+        double x = mouseX - leftPos;
+        double y = mouseY - topPos;
+        int index = constructionRowAt(x, y);
+        net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
+        if (index >= 0) {
+            com.projecthivemind.network.SyncConstructionsPayload.Info info = ClientConstructions.all().get(index);
+            if (info.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE || info.state() == 2) {
+                if (player != null) {
+                    player.displayClientMessage(Component.translatable(info.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE
+                            ? "message.projecthivemind.construction_set_up_first" : "message.projecthivemind.construction_is_done").withStyle(net.minecraft.ChatFormatting.RED), true);
+                }
+            } else if (!info.workerIds().contains(unit)) {
+                PacketDistributor.sendToServer(new com.projecthivemind.network.AssignConstructionPayload(List.of(unit), info.pos()));
+            }
+        } else if (overConstructionStrip(x, y) && !freeWorkers().contains(unit)) {
+            PacketDistributor.sendToServer(new CancelJobPayload(unit));
+        }
+    }
+
+    private static final String[] CONSTRUCTION_KINDS = {"bridge", "staircase", "tower", "unset"};
+
+    /** What a construction is, in a word: a tunnel and a bridge are the same job underneath, so are a shaft and a tower. */
+    private static Component constructionName(com.projecthivemind.network.SyncConstructionsPayload.Info info) {
+        net.minecraft.nbt.CompoundTag config = info.config();
+        String kind = CONSTRUCTION_KINDS[Math.max(0, Math.min(CONSTRUCTION_KINDS.length - 1, info.kind()))];
+        if (info.kind() == 0) {
+            kind = config.getInt("TunnelSize") > 0 ? "tunnel" : config.getBoolean("Generator") ? "generator" : config.getBoolean("Portal") ? "nether_portal" : "bridge";
+        } else if (info.kind() == 2 && config.getInt("Direction") == 1) {
+            kind = "shaft";
+        }
+        return Component.translatable("screen.projecthivemind.constructions.kind." + kind);
+    }
+
+    private static Component constructionState(com.projecthivemind.network.SyncConstructionsPayload.Info info) {
+        if (info.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE) {
+            return Component.translatable("screen.projecthivemind.constructions.state.unset").withStyle(net.minecraft.ChatFormatting.GRAY);
+        }
+        return switch (info.state()) {
+            case 2 -> Component.translatable("screen.projecthivemind.constructions.state.done").withStyle(net.minecraft.ChatFormatting.GREEN);
+            case 1 -> Component.translatable("screen.projecthivemind.constructions.state.working", info.workers(), info.max()).withStyle(net.minecraft.ChatFormatting.YELLOW);
+            default -> Component.translatable("screen.projecthivemind.constructions.state.idle", info.workers(), info.min()).withStyle(net.minecraft.ChatFormatting.RED);
+        };
+    }
+
+    /** Build what the Constructions tab shows, when something it depends on has changed (or when forced). */
+    private void refreshConstructions(boolean force) {
+        List<com.projecthivemind.network.SyncConstructionsPayload.Info> all = ClientConstructions.all();
+        if (constructionTarget >= all.size()) {
+            constructionTarget = -1;
+        }
+        constructionScroll = Math.max(0, Math.min(Math.max(0, all.size() - constructionRows()), constructionScroll));
+        List<Object> key = List.of(constructionTarget, constructionScroll, all, freeWorkers(), ClientUnits.all().size());
+        if (!force && key.equals(constructionKey)) {
+            return;
+        }
+        constructionKey = key;
+        clearUnitButtons();
+        int x = leftPos + UNIT_LIST_X;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (constructionTarget < 0) {
+            // The plus: pick a spot in the world for a new construction portal.
+            Button add = Button.builder(Component.literal("+"), button -> startConstructionPlacement())
+                    .bounds(leftPos + imageWidth - 12 - 20, topPos + PORTAL_TOP - 30, 20, 20).build();
+            add.setTooltip(Tooltip.create(Component.translatable("screen.projecthivemind.constructions.add.tooltip")));
+            unitButtons.add(addRenderableWidget(add));
+            int y = topPos + PORTAL_TOP;
+            for (int i = constructionScroll; i < all.size() && i < constructionScroll + constructionRows(); i++) {
+                int index = i;
+                com.projecthivemind.network.SyncConstructionsPayload.Info info = all.get(i);
+                Component label = Component.translatable("screen.projecthivemind.constructions.entry", constructionName(info),
+                        info.pos().getX(), info.pos().getY(), info.pos().getZ(), constructionState(info));
+                Button entry = Button.builder(label, button -> {
+                    constructionTarget = index;
+                    refreshConstructions(true);
+                }).bounds(x, y, CONSTRUCTION_LABEL_WIDTH_WITH_HEADS, 20).build();
+                unitButtons.add(addRenderableWidget(entry));
+                // The workers on it, to the right: drag one to another construction, or to the strip below to take it off.
+                int headX = x + CONSTRUCTION_LABEL_WIDTH_WITH_HEADS + 4;
+                for (int worker : info.workerIds()) {
+                    unitButtons.add(addRenderableWidget(workerHead(worker, headX, y)));
+                    headX += TEAM_STEP;
+                }
+                // The minus at the end of the row takes the construction down (after asking).
+                Button minus = Button.builder(Component.literal("-").withStyle(net.minecraft.ChatFormatting.RED), button -> askToRemoveConstruction(info.pos()))
+                        .bounds(leftPos + imageWidth - 12 - 20, y, 20, 20).build();
+                minus.setTooltip(Tooltip.create(Component.translatable("screen.projecthivemind.constructions.remove.tooltip")));
+                unitButtons.add(addRenderableWidget(minus));
+                y += CONSTRUCTION_ROW;
+            }
+            // The workers that are on none.
+            int stripX = x;
+            for (int worker : freeWorkers()) {
+                unitButtons.add(addRenderableWidget(workerHead(worker, stripX, topPos + imageHeight - CONSTRUCTION_STRIP + 10)));
+                stripX += TEAM_STEP;
+            }
+            return;
+        }
+        // One construction: what to build if it is not set up, or its options, and taking it down.
+        com.projecthivemind.network.SyncConstructionsPayload.Info info = all.get(constructionTarget);
+        BlockPos pos = info.pos();
+        int y = topPos + PORTAL_TOP + 8;
+        if (info.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE) {
+            String[] kinds = {"staircase", "tower", "tunnel", "bridge"};
+            for (String kind : kinds) {
+                Button choice = Button.builder(Component.translatable("screen.projecthivemind.construct." + kind), button -> chooseConstruction(kind, pos))
+                        .bounds(x, y, 160, 20).build();
+                choice.setTooltip(Tooltip.create(Component.translatable("screen.projecthivemind.construct." + kind + ".about")));
+                unitButtons.add(addRenderableWidget(choice));
+                y += CONSTRUCTION_ROW;
+            }
+        } else {
+            boolean editable = !(info.kind() == 0 && (info.config().getBoolean("Portal") || info.config().getBoolean("Generator")));
+            Button options = Button.builder(Component.translatable("action.projecthivemind.construction_options"), button -> openConstructionOptions(info))
+                    .bounds(x, y, 160, 20).build();
+            options.active = editable;
+            unitButtons.add(addRenderableWidget(options));
+            y += CONSTRUCTION_ROW;
+        }
+        unitButtons.add(addRenderableWidget(Button.builder(Component.translatable("screen.projecthivemind.constructions.remove").withStyle(net.minecraft.ChatFormatting.RED),
+                button -> askToRemoveConstruction(pos)).bounds(x, y + 6, 160, 20).build()));
+        unitButtons.add(addRenderableWidget(Button.builder(Component.translatable("screen.projecthivemind.portals.back"), button -> {
+            constructionTarget = -1;
+            refreshConstructions(true);
+        }).bounds(x, topPos + imageHeight - 28, 70, 20).build()));
+    }
+
+    /** Taking a construction down cannot be undone, so the player is asked first. Whatever the answer, this screen is shown again. */
+    private void askToRemoveConstruction(BlockPos pos) {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreen(new ConfirmScreen(confirmed -> {
+            if (confirmed) {
+                PacketDistributor.sendToServer(new com.projecthivemind.network.FinishConstructionPayload(pos));
+            }
+            minecraft.setScreen(this);
+        }, Component.translatable("screen.projecthivemind.constructions.remove_title"),
+                Component.translatable("screen.projecthivemind.constructions.remove_message"), CommonComponents.GUI_YES, CommonComponents.GUI_NO));
+    }
+
+    /** The plus: the menu closes and the player points at where the construction portal is to go. A scout within 10 blocks of it puts it down. */
+    private void startConstructionPlacement() {
+        ConstructionPicker.start(Component.translatable("message.projecthivemind.construction_pick"),
+                hit -> PacketDistributor.sendToServer(new com.projecthivemind.network.PlaceConstructionSitePayload(hit.getBlockPos(), hit.getDirection())));
+    }
+
+    private void chooseConstruction(String kind, BlockPos portal) {
+        ConstructionSiteScreen.choose(kind, portal);
+    }
+
+    private static void openConstructionOptions(com.projecthivemind.network.SyncConstructionsPayload.Info info) {
+        Minecraft minecraft = Minecraft.getInstance();
+        BlockPos pos = info.pos();
+        net.minecraft.nbt.CompoundTag config = info.config();
+        switch (info.kind()) {
+            case 0 -> minecraft.setScreen(config.getInt("TunnelSize") > 0 ? new BuildTunnelScreen(pos, config) : new BuildBridgeScreen(pos, config));
+            case 1 -> minecraft.setScreen(new DigStaircaseScreen(pos, config));
+            default -> minecraft.setScreen(new BuildTowerScreen(pos, config));
+        }
+    }
+
+    private void renderConstructions(GuiGraphics graphics) {
+        graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.title"), UNIT_LIST_X, PORTAL_TOP - 28, 0xFFFFFF, false);
+        List<com.projecthivemind.network.SyncConstructionsPayload.Info> all = ClientConstructions.all();
+        if (constructionTarget < 0) {
+            graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.count", all.size(), com.projecthivemind.build.Constructions.MAX),
+                    UNIT_LIST_X, PORTAL_TOP - 16, 0xA0A0A0, false);
+            if (all.isEmpty()) {
+                graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.none"), UNIT_LIST_X, PORTAL_TOP + 4, 0x909090, false);
+            }
+            // While a head is held: the row it would go on, or the strip it would be taken off to, is lit.
+            if (dragUnit >= 0) {
+                int over = constructionRowAt(mouseXNow - leftPos, mouseYNow - topPos);
+                if (over >= 0) {
+                    int top = PORTAL_TOP + (over - constructionScroll) * CONSTRUCTION_ROW;
+                    graphics.fill(UNIT_LIST_X - 4, top - 1, imageWidth - 8, top + 21, 0x40FFFF55);
+                } else if (overConstructionStrip(mouseXNow - leftPos, mouseYNow - topPos)) {
+                    graphics.fill(UNIT_LIST_X - 4, imageHeight - CONSTRUCTION_STRIP - 2, imageWidth - 8, imageHeight - 4, 0x40FFFF55);
+                }
+            }
+            graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.free_workers"), UNIT_LIST_X, imageHeight - CONSTRUCTION_STRIP, 0xA0A0A0, false);
+            if (freeWorkers().isEmpty()) {
+                graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.no_free_workers"), UNIT_LIST_X + 4, imageHeight - CONSTRUCTION_STRIP + 16, 0x707070, false);
+            }
+            return;
+        }
+        if (constructionTarget >= all.size()) {
+            return; // the list changed since the last refresh; the next tick goes back to it
+        }
+        com.projecthivemind.network.SyncConstructionsPayload.Info info = all.get(constructionTarget);
+        graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.entry", constructionName(info),
+                info.pos().getX(), info.pos().getY(), info.pos().getZ(), constructionState(info)), UNIT_LIST_X, PORTAL_TOP - 16, 0xFFDD55, false);
+        if (info.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE) {
+            graphics.drawString(font, Component.translatable("screen.projecthivemind.constructions.choose"), UNIT_LIST_X, PORTAL_TOP - 2, 0xA0A0A0, false);
         }
     }
 

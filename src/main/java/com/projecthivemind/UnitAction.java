@@ -39,6 +39,8 @@ public record UnitAction(Kind kind, @Nullable BlockPos pos, @Nullable UUID targe
         PORTAL,
         /** Placing a dehydrator on a face of a block (scouts only): {@code pos} is the block it goes against, {@code face} the face it goes on. */
         DEHYDRATOR,
+        /** Place a construction portal (an unconfigured construction block) against this face of this block (scouts). */
+        CONSTRUCTION_SITE,
         /** Walking a long way to a saved location on the surface, going round hostile mobs on the way (scouts only): {@code pos} is the spot. Kept at until it arrives or is cancelled. */
         TRAVEL;
 
@@ -116,6 +118,10 @@ public record UnitAction(Kind kind, @Nullable BlockPos pos, @Nullable UUID targe
 
     public static UnitAction dehydrator(BlockPos pos, Direction face) {
         return new UnitAction(Kind.DEHYDRATOR, pos, null, face);
+    }
+
+    public static UnitAction constructionSite(BlockPos pos, Direction face) {
+        return new UnitAction(Kind.CONSTRUCTION_SITE, pos, null, face);
     }
 
     /** Travel to this spot on the surface, avoiding hostile mobs (scouts). */

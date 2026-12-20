@@ -56,6 +56,8 @@ public final class Construction {
     private TowerBuild tower;
     /** Which materials the tower may be made of, as ordered (see TowerSet#bit): kept so the order can be edited. */
     private int towerMaterials;
+    /** The block picked for the tower's Custom material (its registry name), or empty. */
+    private String towerCustom = "";
     private final Set<UUID> workers = new LinkedHashSet<>();
     private boolean done;
     /** A tunnel that goes on being dug (a new stretch is added whenever the last is done) until it is finished or cancelled. */
@@ -83,10 +85,26 @@ public final class Construction {
     }
 
     public static Construction ofTower(ResourceKey<Level> dimension, BlockPos anchor, TowerBuild tower, int materials) {
+        return ofTower(dimension, anchor, tower, materials, "");
+    }
+
+    public static Construction ofTower(ResourceKey<Level> dimension, BlockPos anchor, TowerBuild tower, int materials, String custom) {
         Construction construction = new Construction(dimension, anchor, Kind.TOWER);
         construction.tower = tower;
         construction.towerMaterials = materials;
+        construction.towerCustom = custom;
         return construction;
+    }
+
+    /** The block of the tower's Custom material (a registry name), or empty. */
+    public String towerCustom() {
+        return towerCustom;
+    }
+
+    @javax.annotation.Nullable
+    public static net.minecraft.world.item.Item customItem(String name) {
+        net.minecraft.resources.ResourceLocation id = name.isEmpty() ? null : net.minecraft.resources.ResourceLocation.tryParse(name);
+        return id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
     }
 
     public ResourceKey<Level> dimension() {
@@ -231,6 +249,8 @@ public final class Construction {
                     tag.putInt("Direction", bridge.tunnelDirection().get2DDataValue());
                     tag.putBoolean("Endless", endless);
                 }
+                tag.put("Start", NbtUtils.writeBlockPos(bridge.start()));
+                tag.put("Dest", NbtUtils.writeBlockPos(bridge.dest()));
                 if (bridge.fence() != null) {
                     tag.putString("Fence", BuiltInRegistries.ITEM.getKey(bridge.fence()).toString());
                 }
@@ -247,11 +267,13 @@ public final class Construction {
                 TowerPlan plan = tower.plan();
                 tag.putInt("Shape", plan.shape().ordinal());
                 tag.putInt("BaseY", plan.base().getY());
+                tag.put("Base", NbtUtils.writeBlockPos(plan.base()));
                 tag.putInt("Direction", plan.direction().ordinal());
                 tag.putInt("Height", plan.height());
                 tag.putBoolean("Walls", plan.walls());
                 tag.putBoolean("Torches", plan.torches());
                 tag.putInt("Materials", towerMaterials);
+                tag.putString("CustomBlock", towerCustom);
             }
         }
         return tag;
@@ -306,7 +328,9 @@ public final class Construction {
                 }
                 TowerPlan plan = new TowerPlan(base, shape, direction, height, true, tag.getBoolean("Torches"));
                 int materials = tag.getInt("Materials") & ((1 << TowerMaterial.values().length) - 1);
-                Optional<TowerSet> set = materials == 0 ? Optional.empty() : TowerSet.choose(materials, storage, plan.blockCount(), plan.stairCount());
+                String customName = tag.getString("CustomBlock");
+                Optional<TowerSet> set = materials == 0 ? Optional.empty()
+                        : TowerSet.choose(materials, storage, plan.blockCount(), plan.stairCount(), customItem(customName));
                 if (set.isEmpty()) {
                     return Optional.of("message.projecthivemind.tower_no_material");
                 }
@@ -315,6 +339,7 @@ public final class Construction {
                 // The layers already walled for water stay walled (same site, new settings).
                 tower.inheritWetLayers(previous.wetLayers());
                 towerMaterials = materials;
+                towerCustom = customName;
             }
         }
         done = false;
@@ -346,6 +371,7 @@ public final class Construction {
             case TOWER -> {
                 tag.put("Tower", tower.save());
                 tag.putInt("Materials", towerMaterials);
+                tag.putString("CustomBlock", towerCustom);
             }
         }
         return tag;
@@ -381,7 +407,7 @@ public final class Construction {
                 if (build == null) {
                     return null;
                 }
-                construction = ofTower(dimension, anchor, build, tag.getInt("Materials"));
+                construction = ofTower(dimension, anchor, build, tag.getInt("Materials"), tag.getString("CustomBlock"));
             }
         }
         construction.done = tag.getBoolean("Done");

@@ -21,15 +21,20 @@ public record SyncConstructionsPayload(List<Info> constructions) implements Cust
     public static final int MAX_ENTRIES = 16;
 
     /**
+     * @param workerIds the entity ids of the workers on it that are loaded (for the Constructions tab, where workers are dragged on and off)
      * @param packed the kind (the ordinal of Construction.Kind), the state (of Construction.State), how many workers are on it, the fewest it can
      *               be worked on with and the most it can have
      */
-    public record Info(String dimension, BlockPos pos, int packed, CompoundTag config) {
+    public record Info(String dimension, BlockPos pos, int packed, CompoundTag config, List<Integer> workerIds) {
+        /** The kind of a construction portal that has not been configured yet (the others are the ordinals of Construction.Kind). */
+        public static final int SITE = 3;
+
         public static final StreamCodec<RegistryFriendlyByteBuf, Info> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, Info::dimension,
                 BlockPos.STREAM_CODEC, Info::pos,
                 ByteBufCodecs.VAR_INT, Info::packed,
                 ByteBufCodecs.COMPOUND_TAG, Info::config,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(16)), Info::workerIds,
                 Info::new);
 
         public static int pack(int kind, int state, int workers, int min, int max) {

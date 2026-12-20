@@ -17,9 +17,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * @param pos       the block the build is on
  * @param materials which TowerMaterials may be used, one bit each (see TowerSet#bit)
  * @param height    how high or deep, from TowerPlan.MIN_HEIGHT to TowerPlan.MAX_HEIGHT (the server checks)
+ * @param custom    the registry name of the block picked for the Custom material, or empty
  * @param options   the rest packed into one number: see {@link #pack}
  */
-public record BuildTowerPayload(List<Integer> unitIds, BlockPos pos, int materials, int height, int options) implements CustomPacketPayload {
+public record BuildTowerPayload(List<Integer> unitIds, BlockPos pos, int materials, int height, int options, String custom) implements CustomPacketPayload {
     public static final Type<BuildTowerPayload> TYPE = new Type<>(ProjectHivemind.id("build_tower"));
     public static final StreamCodec<RegistryFriendlyByteBuf, BuildTowerPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(BlockActionPayload.MAX_UNITS)), BuildTowerPayload::unitIds,
@@ -27,6 +28,7 @@ public record BuildTowerPayload(List<Integer> unitIds, BlockPos pos, int materia
             ByteBufCodecs.VAR_INT, BuildTowerPayload::materials,
             ByteBufCodecs.VAR_INT, BuildTowerPayload::height,
             ByteBufCodecs.VAR_INT, BuildTowerPayload::options,
+            ByteBufCodecs.STRING_UTF8, BuildTowerPayload::custom,
             BuildTowerPayload::new);
 
     /** Pack the walls choice, the direction (0 up, 1 down) and the shape's index: bit 0, bit 1, and the bits above. */

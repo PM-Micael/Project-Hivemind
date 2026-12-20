@@ -128,15 +128,21 @@ public final class HiveSelection {
         var controlled = ClientControl.scout();
         if (controlled != null) {
             if (controlledId != controlled.getId()) {
+                // Another scout was taken over: the one left behind is no longer selected for being played.
+                if (controlledId >= 0 && !selectedBeforeControl) {
+                    ClientSelection.deselect(controlledId);
+                }
                 controlledId = controlled.getId();
                 selectedBeforeControl = ClientSelection.isSelected(controlledId);
             }
             ClientSelection.select(controlledId);
+            switchControlled(minecraft, controlled);
         } else if (controlledId >= 0) {
             if (!selectedBeforeControl) {
                 ClientSelection.deselect(controlledId);
             }
             controlledId = -1;
+            wasPlaying = false;
         }
 
         Set<Integer> alive = new HashSet<>();
@@ -168,6 +174,44 @@ public final class HiveSelection {
         ContextMenu.close();
         haveCamera = false;
         lastSentSelection = Set.of();
+    }
+
+    /** What was selected as of the last tick while a scout was played: a unit that joins it is the player choosing another unit. */
+    private static Set<Integer> seenWhilePlaying = Set.of();
+    private static boolean wasPlaying;
+
+    /**
+     * Choosing another unit while playing a scout: another scout is taken over (the one played is left behind, and keeps its own ways); any other
+     * unit ends the play and the camera goes to it.
+     */
+    private static void switchControlled(Minecraft minecraft, net.minecraft.world.entity.Entity controlled) {
+        Set<Integer> now = Set.copyOf(ClientSelection.selected());
+        if (wasPlaying) {
+            Integer scout = null;
+            Integer other = null;
+            for (int id : now) {
+                if (id == controlled.getId() || seenWhilePlaying.contains(id)) {
+                    continue;
+                }
+                if (minecraft.level.getEntity(id) instanceof HiveUnit unit) {
+                    if (unit.kind() == UnitKind.SCOUT) {
+                        scout = id;
+                    } else {
+                        other = id;
+                    }
+                }
+            }
+            if (other != null) {
+                ClientControl.request(-1);
+                PacketDistributor.sendToServer(new com.projecthivemind.network.FocusUnitPayload(other));
+            } else if (scout != null) {
+                ClientSelection.deselect(scout);
+                ClientControl.request(scout);
+                now = Set.copyOf(ClientSelection.selected());
+            }
+        }
+        seenWhilePlaying = now;
+        wasPlaying = true;
     }
 
     /**
@@ -224,6 +268,14 @@ public final class HiveSelection {
         boolean mobHit = mob != null && (!blockHit || mob.distanceSqr() < ray.get().from().distanceToSqr(hit.getLocation()));
         if (!mobHit && !blockHit) {
             return;
+        }
+        // A construction block: its settings open (what it builds, or the choice of what it is to build).
+        if (!mobHit) {
+            com.projecthivemind.network.SyncConstructionsPayload.Info construction = ClientConstructions.at(hit.getBlockPos());
+            if (construction != null) {
+                ConstructionSiteScreen.configure(minecraft, construction);
+                return;
+            }
         }
 
         List<Integer> selected = List.copyOf(ClientSelection.selected());
@@ -546,6 +598,13 @@ public final class HiveSelection {
      */
     private static void openConstructionMenu(Minecraft minecraft, com.projecthivemind.network.SyncConstructionsPayload.Info construction, List<Integer> selected) {
         BlockPos pos = construction.pos();
+        if (construction.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE) {
+            // A construction portal that has not been told what to build: it is set up from the Constructions tab, and can be taken down here.
+            int[] siteCursor = ContextMenu.cursor(minecraft);
+            ContextMenu.open(minecraft, siteCursor[0], siteCursor[1], List.of(new ContextMenu.Option(Component.translatable("screen.projecthivemind.constructions.remove"),
+                    () -> PacketDistributor.sendToServer(new com.projecthivemind.network.FinishConstructionPayload(pos)))), pos, -1);
+            return;
+        }
         List<Integer> workers = withTeamWorkers(minecraft, selected);
         List<ContextMenu.Option> options = new ArrayList<>();
         boolean done = construction.state() == 2;
@@ -758,6 +817,17 @@ public final class HiveSelection {
         BlockHitResult hit = minecraft.level.clip(new ClipContext(ray.get().from(), ray.get().to(),
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, minecraft.player));
         return hit.getType() == HitResult.Type.MISS ? -1 : portalIndexAt(minecraft, hit.getBlockPos());
+    }
+
+    /** The block the cursor is over in the strategy view (with its face), or null if there is none. */
+    @javax.annotation.Nullable
+    static BlockHitResult blockUnderCursor(Minecraft minecraft) {
+        Optional<Ray> ray = cursorRay(minecraft);
+        if (ray.isEmpty() || minecraft.level == null || minecraft.player == null) {
+            return null;
+        }
+        BlockHitResult hit = minecraft.level.clip(new ClipContext(ray.get().from(), ray.get().to(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, minecraft.player));
+        return hit.getType() == HitResult.Type.MISS ? null : hit;
     }
 
     private static Optional<Ray> cursorRay(Minecraft minecraft) {

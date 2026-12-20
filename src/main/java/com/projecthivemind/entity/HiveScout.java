@@ -121,6 +121,52 @@ public class HiveScout extends PathfinderMob implements HiveUnit {
         return drive != null;
     }
 
+    /** The player whose own body is walking this scout about, or null (see {@link #followBody}). Server side only. */
+    @Nullable
+    private net.minecraft.server.level.ServerPlayer mirrored;
+
+    /**
+     * Have the scout copy a player: from now on it is wherever the player's body is, facing and posed as it is. The player's own movement
+     * (the game's, with no delay) does the walking, and the scout only follows, so its mob side (hive, tools, hand, health) all stays.
+     * Pass null to let it go: the scout is itself again.
+     */
+    /** The player whose body this scout copies, or null. */
+    @Nullable
+    public net.minecraft.server.level.ServerPlayer controller() {
+        return mirrored;
+    }
+
+    public void followBody(@Nullable net.minecraft.server.level.ServerPlayer player) {
+        this.mirrored = player;
+        this.noPhysics = player != null;
+        this.setNoGravity(player != null);
+        if (player == null) {
+            this.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            this.fallDistance = 0.0F;
+        } else {
+            followPlayer();
+        }
+    }
+
+    /** Put the scout where the player it copies is, doing what the player does. */
+    public void followPlayer() {
+        net.minecraft.server.level.ServerPlayer player = mirrored;
+        if (player == null) {
+            return;
+        }
+        this.setPos(player.getX(), player.getY(), player.getZ());
+        this.setYRot(player.getYRot());
+        this.setXRot(player.getXRot());
+        this.yBodyRot = player.yBodyRot;
+        this.setYHeadRot(player.getYHeadRot());
+        this.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        this.fallDistance = 0.0F;
+        this.setShiftKeyDown(player.isShiftKeyDown());
+        this.setSprinting(player.isSprinting());
+        this.setSwimming(player.isSwimming());
+        this.setPose(player.getPose());
+    }
+
     /**
      * Start, change or (null) end the player's control. Starting holds off every goal: they all move or look, and a goal cannot be told
      * to wait, only kept from starting.
@@ -480,14 +526,21 @@ public class HiveScout extends PathfinderMob implements HiveUnit {
     @Override
     public void tick() {
         Drive driven = this.level().isClientSide ? null : drive;
+        if (this.level().isClientSide) {
+            // The scout the player plays stands where the player's body stands: it must not push the body about (the client does not know
+            // the server's noPhysics, and a body that is pushed all the time cannot stand still).
+            this.noPhysics = playedByClient.test(this);
+        }
         if (driven != null) {
             applyDrive(driven);
         }
+        followPlayer();
         super.tick();
         if (this.level().isClientSide) {
             return;
         }
         updateScoutPose();
+        followPlayer();
         if (driven != null) {
             // Nothing the mob does in its tick (looking at things, say) turns it away from where the player faces.
             this.setYRot(driven.yaw());

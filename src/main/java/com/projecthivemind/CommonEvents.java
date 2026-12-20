@@ -73,6 +73,19 @@ public final class CommonEvents {
     private CommonEvents() {
     }
 
+    /** A hoe tills creep into farmland, as it does plain dirt (only with room above it, like the game's own dirt). */
+    @SubscribeEvent
+    public static void onHoeInfectedDirt(net.neoforged.neoforge.event.level.BlockEvent.BlockToolModificationEvent event) {
+        if (event.isSimulated() || event.getItemAbility() != net.neoforged.neoforge.common.ItemAbilities.HOE_TILL
+                || !event.getState().is(ModBlocks.CREEP_BLOCK.get())) {
+            return;
+        }
+        var context = event.getContext();
+        if (context.getLevel().getBlockState(context.getClickedPos().above()).isAir()) {
+            event.setFinalState(net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState());
+        }
+    }
+
     /**
      * No hostile mob spawns by itself inside a hive border: not in the dark of a night, not in a cave, not when a chunk is made. This is
      * only the game's own checks of a spot for a mob, answered "no" for a hostile mob in a hive's border. Spawners, spawn eggs, commands, structures and the
@@ -104,9 +117,6 @@ public final class CommonEvents {
     static void addToCreativeTabs(net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == net.minecraft.world.item.CreativeModeTabs.BUILDING_BLOCKS) {
             event.accept(ModBlocks.CREEP_BLOCK_ITEM.get());
-            event.accept(ModBlocks.CREEP_DIRT_ITEM.get());
-            event.accept(ModBlocks.CREEP_GRASS_ITEM.get());
-            event.accept(ModBlocks.CREEP_STONE_ITEM.get());
             event.accept(ModBlocks.RELAY_HOSTILE_ITEM.get());
             event.accept(ModBlocks.RELAY_ANY_ITEM.get());
             event.accept(ModBlocks.RELAY_HEALTH_ITEM.get());
@@ -147,6 +157,7 @@ public final class CommonEvents {
         registrar.playToServer(BlockActionPayload.TYPE, BlockActionPayload.STREAM_CODEC, ServerPayloads::onBlockAction);
         registrar.playToServer(SelectionPayload.TYPE, SelectionPayload.STREAM_CODEC, ServerPayloads::onSelection);
         registrar.playToServer(SetMenuViewPayload.TYPE, SetMenuViewPayload.STREAM_CODEC, ServerPayloads::onSetMenuView);
+        registrar.playToServer(com.projecthivemind.network.PlaceConstructionSitePayload.TYPE, com.projecthivemind.network.PlaceConstructionSitePayload.STREAM_CODEC, ServerPayloads::onPlaceConstructionSite);
         registrar.playToServer(FocusUnitPayload.TYPE, FocusUnitPayload.STREAM_CODEC, ServerPayloads::onFocusUnit);
         registrar.playToServer(DropItemPayload.TYPE, DropItemPayload.STREAM_CODEC, ServerPayloads::onDropItem);
         registrar.playToServer(com.projecthivemind.network.SetWorkerCompostPayload.TYPE, com.projecthivemind.network.SetWorkerCompostPayload.STREAM_CODEC, ServerPayloads::onSetWorkerCompost);
@@ -196,6 +207,7 @@ public final class CommonEvents {
         registrar.playToServer(com.projecthivemind.network.ControlRequestPayload.TYPE, com.projecthivemind.network.ControlRequestPayload.STREAM_CODEC, ServerPayloads::onControlRequest);
         registrar.playToServer(com.projecthivemind.network.ControlInputPayload.TYPE, com.projecthivemind.network.ControlInputPayload.STREAM_CODEC, ServerPayloads::onControlInput);
         registrar.playToServer(com.projecthivemind.network.ControlSelectPayload.TYPE, com.projecthivemind.network.ControlSelectPayload.STREAM_CODEC, ServerPayloads::onControlSelect);
+        registrar.playToClient(com.projecthivemind.network.ControlStatePayload.TYPE, com.projecthivemind.network.ControlStatePayload.STREAM_CODEC, ClientPayloads::onControlState);
         registrar.playToClient(com.projecthivemind.network.ControlHotbarPayload.TYPE, com.projecthivemind.network.ControlHotbarPayload.STREAM_CODEC, ClientPayloads::onControlHotbar);
         registrar.playToServer(MobActionPayload.TYPE, MobActionPayload.STREAM_CODEC, ServerPayloads::onMobAction);
         registrar.playToClient(WeakToolPayload.TYPE, WeakToolPayload.STREAM_CODEC, ClientPayloads::onWeakTool);
@@ -361,6 +373,72 @@ public final class CommonEvents {
             HivemindManager.onHeartDestroyed(level, heart);
         } else if (mob instanceof HiveUnit) {
             HivemindManager.onUnitDied(level, mob);
+        }
+    }
+
+    // ---- the player's body while it plays a scout ----
+
+    /** A hit on the body of a player who plays a scout is a hit on the scout: the body itself takes none. */
+    @SubscribeEvent
+    static void onControllerHurt(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanceled(true);
+            ScoutControl.forwardDamage(player, event.getSource(), event.getAmount());
+        }
+    }
+
+    /** What the scout shoots and throws starts inside the body that is standing where it stands: it flies through it. */
+    @SubscribeEvent
+    static void onControllerImpact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent event) {
+        if (event.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
+                && hit.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)
+                && event.getProjectile().getOwner() == ScoutControl.controlled(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** The body picks nothing up: the scout does that, for the hive. */
+    @SubscribeEvent
+    static void onControllerPickup(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre event) {
+        if (event.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);
+        }
+    }
+
+    @SubscribeEvent
+    static void onControllerXp(net.neoforged.neoforge.event.entity.player.PlayerXpEvent.PickupXp event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** The body does nothing to the world by itself (no chest opens for it, no door swings): the scout does it all, see ScoutControl. */
+    @SubscribeEvent
+    static void onControllerBlockUse(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    static void onControllerItemUse(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickItem event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    static void onControllerEntityUse(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    static void onControllerAttack(net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && ScoutControl.isControlling(player)
+                && !ScoutControl.isBodyAttacking()) {
+            event.setCanceled(true);
         }
     }
 }

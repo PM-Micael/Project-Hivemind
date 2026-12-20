@@ -19,11 +19,11 @@ Everything a hive gets at each level, and what the player has to do to reach the
 | Level | Scouts | Workers | Soldiers | Collectors | Feeders | Total |
 |---|---|---|---|---|---|---|
 | 1 | 1 | 1 | 1 | 1 | 1 | 5 |
-| 2 | 1 | 2 | 3 | 1 | 2 | 9 |
-| 3 | 2 | 3 | 5 | 2 | 3 | 15 |
-| 4 | 2 | 5 | 7 | 3 | 4 | 21 |
-| 5 | 2 | 7 | 10 | 3 | 5 | 27 |
-| 6 | 2 | 7 | 15 | 3 | 6 | 33 |
+| 2 | 1 | 2 | 3 | 1 | 3 | 10 |
+| 3 | 2 | 3 | 5 | 2 | 4 | 16 |
+| 4 | 2 | 5 | 7 | 3 | 5 | 22 |
+| 5 | 2 | 7 | 10 | 3 | 6 | 28 |
+| 6 | 2 | 7 | 15 | 3 | 7 | 34 |
 
 The Heart makes the missing units itself, one of each kind below its cap every 10 seconds, so new units appear by themselves after a
 level-up. (The furnace, brewing stand and the other workstations are not level rewards: they come from the Research tab.)
@@ -48,32 +48,32 @@ level-up. (The furnace, brewing stand and the other workstations are not level r
 
 ### Level 2
 - Heart health doubles to 20 hearts; storage grows to 54 slots; the hive area is 29 x 29.
-- Caps: workers 2, soldiers 3, feeders 2 (scouts and collectors stay at 1).
+- Caps: workers 2, soldiers 3, feeders 3 (scouts and collectors stay at 1).
 - The Portals tab appears: scouts can place one hive portal, and a second team (one for the portal) exists.
 - The Heart's body is 1 x 2.
 - **To reach level 3:** the hive's units kill 10 mobs, **and** the hive has been alive for one whole in-game day (24000 ticks, 20 minutes).
 
 ### Level 3
 - 30 hearts; storage 81 slots (scrolling); hive area 47 x 47.
-- Caps: scouts 2, workers 3, soldiers 5, collectors 2, feeders 3.
+- Caps: scouts 2, workers 3, soldiers 5, collectors 2, feeders 4.
 - Heart body 3 x 3.
 - **To reach level 4:** a unit gets down to Y = 0, **and** the hive collects 10 coal, **and** 9 iron ingots.
 
 ### Level 4
 - 40 hearts; storage 108 slots; hive area 65 x 65.
-- Caps: workers 5, soldiers 7, collectors 3, feeders 4.
+- Caps: workers 5, soldiers 7, collectors 3, feeders 5.
 - Heart body 5 x 5.
 - **To reach level 5:** enter the Nether (a unit or the camera), **and** collect 3 blaze rods.
 
 ### Level 5
 - 50 hearts; storage 135 slots; hive area 83 x 83.
-- Caps: workers 7, soldiers 10, feeders 5.
+- Caps: workers 7, soldiers 10, feeders 6.
 - Heart body 7 x 7.
 - **To reach level 6:** defeat the Ender Dragon (while the hive is in the End). Nothing else is asked.
 
 ### Level 6 (the highest)
 - 60 hearts; storage 162 slots; hive area 101 x 101 (the biggest it gets).
-- Caps: soldiers 15, feeders 6.
+- Caps: soldiers 15, feeders 7.
 - Heart body 9 x 9.
 - No further quest.
 

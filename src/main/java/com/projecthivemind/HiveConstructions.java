@@ -72,6 +72,39 @@ public final class HiveConstructions {
         return new BlockPos(wantedX, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wantedX, wantedZ), wantedZ);
     }
 
+    /**
+     * A scout puts a construction portal against this face of this block: a construction block that is not yet anything, to be configured from the
+     * Constructions tab. Returns null when it is done, otherwise the translation key of what was wrong.
+     */
+    @Nullable
+    public static String placeSite(ServerLevel level, HiveHeart heart, BlockPos clicked, Direction face) {
+        BlockPos target = clicked.relative(face);
+        if (!level.isInWorldBounds(target) || !level.isLoaded(target)) {
+            return "message.projecthivemind.construction_site_no_room";
+        }
+        BlockState existing = level.getBlockState(target);
+        if (!existing.canBeReplaced() || !existing.getFluidState().isEmpty() || heart.constructions().at(level.dimension(), target) != null
+                || heart.constructions().siteAt(level.dimension(), target) != null) {
+            return "message.projecthivemind.construction_site_no_room";
+        }
+        if (heart.constructions().total() >= Constructions.MAX) {
+            return "message.projecthivemind.construction_site_limit";
+        }
+        level.setBlock(target, ModBlocks.CONSTRUCTION.get().defaultBlockState(), Block.UPDATE_ALL);
+        heart.constructions().sites().add(new Constructions.Site(level.dimension(), target.immutable()));
+        return null;
+    }
+
+    /** Take a construction portal that was never configured down. */
+    public static void removeSite(HiveHeart heart, Constructions.Site site) {
+        MinecraftServer server = heart.getServer();
+        ServerLevel level = server == null ? null : server.getLevel(site.dimension());
+        if (level != null && level.isLoaded(site.pos()) && level.getBlockState(site.pos()).is(ModBlocks.CONSTRUCTION.get())) {
+            level.setBlock(site.pos(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        heart.constructions().sites().remove(site);
+    }
+
     /** Put the construction block down and add the construction to the hive's. */
     public static void place(ServerLevel level, HiveHeart heart, Construction construction) {
         level.setBlock(construction.anchor(), ModBlocks.CONSTRUCTION.get().defaultBlockState(), Block.UPDATE_ALL);
@@ -223,6 +256,13 @@ public final class HiveConstructions {
         if (owner == null) {
             return;
         }
+        // A construction portal that was broken before it was configured is forgotten.
+        for (Constructions.Site site : new ArrayList<>(heart.constructions().sites())) {
+            ServerLevel siteLevel = heart.getServer().getLevel(site.dimension());
+            if (siteLevel != null && siteLevel.isLoaded(site.pos()) && !siteLevel.getBlockState(site.pos()).is(ModBlocks.CONSTRUCTION.get())) {
+                heart.constructions().sites().remove(site);
+            }
+        }
         for (Construction construction : new ArrayList<>(heart.constructions().all())) {
             ServerLevel level = heart.getServer().getLevel(construction.dimension());
             if (level == null) {
@@ -279,6 +319,18 @@ public final class HiveConstructions {
         }
     }
 
+    /** The entity ids of the construction's workers that are loaded. */
+    private static List<Integer> workerIds(HiveHeart heart, Construction construction) {
+        List<Integer> ids = new ArrayList<>();
+        for (UUID id : construction.workerList()) {
+            HiveWorker worker = findWorker(heart.getServer(), id);
+            if (worker != null && ids.size() < 16) {
+                ids.add(worker.getId());
+            }
+        }
+        return ids;
+    }
+
     // ---- telling the owner ----
 
     /** Tell the owner's client about the constructions, when they have changed (and now and then regardless, so a client that has just joined catches up). */
@@ -292,7 +344,15 @@ public final class HiveConstructions {
             CompoundTag config = construction.configTag();
             infos.add(new SyncConstructionsPayload.Info(construction.dimension().location().toString(), construction.anchor(),
                     SyncConstructionsPayload.Info.pack(construction.kind().ordinal(), construction.state(construction.workers().size()).ordinal(),
-                            construction.workers().size(), construction.minWorkers(), construction.maxWorkers()), config));
+                            construction.workers().size(), construction.minWorkers(), construction.maxWorkers()), config, workerIds(heart, construction)));
+        }
+        // The portals not yet configured are listed too, as a kind of their own (see SyncConstructionsPayload.Info#SITE).
+        for (Constructions.Site site : constructions.sites()) {
+            if (infos.size() >= SyncConstructionsPayload.MAX_ENTRIES) {
+                break;
+            }
+            infos.add(new SyncConstructionsPayload.Info(site.dimension().location().toString(), site.pos(),
+                    SyncConstructionsPayload.Info.pack(SyncConstructionsPayload.Info.SITE, 0, 0, 0, 0), new CompoundTag(), List.of()));
         }
         if (!infos.equals(constructions.synced()) || heart.tickCount % 200 == 0) {
             constructions.setSynced(infos);

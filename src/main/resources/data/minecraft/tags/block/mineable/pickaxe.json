@@ -1,8 +1,6 @@
 {
   "replace": false,
   "values": [
-    "projecthivemind:creep_block",
-    "projecthivemind:creep_stone",
     "projecthivemind:hive_relay_hostile",
     "projecthivemind:hive_relay_any",
     "projecthivemind:hive_relay_health",

@@ -177,7 +177,10 @@ public final class HiveActions {
             return;
         }
         List<Mob> workers = commandable(player, level, request.unitIds(), UnitKind.WORKER);
-        if (workers.isEmpty()) {
+        // From the Constructions tab: no workers, and the bridge starts from beside an unconfigured construction portal.
+        com.projecthivemind.build.Constructions.Site portal = request.useSite() && request.unitIds().isEmpty()
+                ? HivemindManager.findHeart(player).constructions().siteAt(level.dimension(), request.site()) : null;
+        if (workers.isEmpty() && portal == null) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.no_workers"), true);
             return;
         }
@@ -188,8 +191,17 @@ public final class HiveActions {
         }
         // It starts from the block under the nearest worker.
         Vec3 target = Vec3.atCenterOf(dest);
-        Mob nearest = workers.stream().min(java.util.Comparator.comparingDouble(worker -> worker.distanceToSqr(target))).orElseThrow();
-        BlockPos start = BlockPos.containing(nearest.getX(), Math.floor(nearest.getY()) - 1.0D, nearest.getZ());
+        Mob nearest = workers.stream().min(java.util.Comparator.comparingDouble(worker -> worker.distanceToSqr(target))).orElse(null);
+        BlockPos start;
+        if (portal != null) {
+            // Three blocks from the portal, toward where the bridge goes.
+            int dx = dest.getX() - portal.pos().getX();
+            int dz = dest.getZ() - portal.pos().getZ();
+            Direction toward = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? Direction.EAST : Direction.WEST) : (dz >= 0 ? Direction.SOUTH : Direction.NORTH);
+            start = portal.pos().below().relative(toward, 3);
+        } else {
+            start = BlockPos.containing(nearest.getX(), Math.floor(nearest.getY()) - 1.0D, nearest.getZ());
+        }
         com.projecthivemind.build.BridgeJob job = new com.projecthivemind.build.BridgeJob(start, dest.immutable(), deck, fence, request.torches(), request.width());
         if (job.length() > com.projecthivemind.build.BridgeJob.MAX_LENGTH) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.bridge_too_long", com.projecthivemind.build.BridgeJob.MAX_LENGTH), true);
@@ -209,11 +221,16 @@ public final class HiveActions {
         for (com.projecthivemind.build.BridgeJob.Placement placement : job.placements()) {
             reserved.add(HiveConstructions.columnKey(placement.pos().getX(), placement.pos().getZ()));
         }
-        BlockPos anchor = HiveConstructions.findAnchor(level, heart, start.getX() - Integer.signum(dest.getX() - start.getX()) * 3,
+        BlockPos anchor = portal != null ? portal.pos() : HiveConstructions.findAnchor(level, heart, start.getX() - Integer.signum(dest.getX() - start.getX()) * 3,
                 start.getZ() - Integer.signum(dest.getZ() - start.getZ()) * 3, reserved);
+        if (portal != null) {
+            heart.constructions().sites().remove(portal);
+        }
         com.projecthivemind.build.Construction construction = com.projecthivemind.build.Construction.ofBridge(level.dimension(), anchor, job);
         HiveConstructions.place(level, heart, construction);
-        HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(dest), construction.maxWorkers()));
+        if (!workers.isEmpty()) {
+            HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(dest), construction.maxWorkers()));
+        }
         player.displayClientMessage(Component.translatable("message.projecthivemind.bridge_started"), true);
     }
 
@@ -356,13 +373,19 @@ public final class HiveActions {
         ServerLevel level = player.serverLevel();
         BlockPos site = request.site();
         HiveHeart heart = HivemindManager.findHeart(player);
+        // From the Constructions tab: no workers, and the block is the ground under a construction portal that has not been configured.
+        com.projecthivemind.build.Constructions.Site portal = heart != null && request.unitIds().isEmpty()
+                ? heart.constructions().siteAt(level.dimension(), site.above()) : null;
+        if (portal != null) {
+            site = site.relative(Direction.from2DDataValue(request.direction() & 3), 3);
+        }
         if (heart == null || !level.isInWorldBounds(site) || !level.isLoaded(site)
                 || request.size() < 1 || request.size() > com.projecthivemind.build.BridgeJob.TUNNEL_SIZE_COUNT
                 || request.length() < com.projecthivemind.build.BridgeJob.TUNNEL_MIN_LENGTH || request.length() > com.projecthivemind.build.BridgeJob.TUNNEL_MAX_LENGTH) {
             return;
         }
         List<Mob> workers = commandable(player, level, request.unitIds(), UnitKind.WORKER);
-        if (workers.isEmpty()) {
+        if (workers.isEmpty() && portal == null) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.no_workers"), true);
             return;
         }
@@ -387,12 +410,17 @@ public final class HiveActions {
         }
         // The construction block goes behind where the tunnel starts, off its path.
         BlockPos behind = site.relative(along.getOpposite(), 3);
-        BlockPos anchor = HiveConstructions.findAnchor(level, heart, behind.getX(), behind.getZ(), reserved);
+        BlockPos anchor = portal != null ? portal.pos() : HiveConstructions.findAnchor(level, heart, behind.getX(), behind.getZ(), reserved);
+        if (portal != null) {
+            heart.constructions().sites().remove(portal);
+        }
         com.projecthivemind.build.Construction construction = com.projecthivemind.build.Construction.ofBridge(level.dimension(), anchor, job);
         // Bit 2 of the direction: the tunnel is endless, a new stretch is dug whenever the last is done.
         construction.setEndless((request.direction() & 4) != 0);
         HiveConstructions.place(level, heart, construction);
-        HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(site), construction.maxWorkers()));
+        if (!workers.isEmpty()) {
+            HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(site), construction.maxWorkers()));
+        }
         player.displayClientMessage(Component.translatable("message.projecthivemind.tunnel_started"), true);
     }
 
@@ -599,12 +627,22 @@ public final class HiveActions {
             return;
         }
         List<Mob> workers = commandable(player, level, request.unitIds(), UnitKind.WORKER);
-        if (workers.isEmpty()) {
+        HiveHeart heart = HivemindManager.findHeart(player);
+        // From the Constructions tab: no workers, and the block is the ground under a construction portal that has not been configured.
+        com.projecthivemind.build.Constructions.Site site = workers.isEmpty() && request.unitIds().isEmpty() && heart != null
+                ? heart.constructions().siteAt(level.dimension(), request.pos().above()) : null;
+        if (workers.isEmpty() && site == null) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.no_workers"), true);
             return;
         }
+        if (site != null) {
+            // The staircase starts two blocks along from the portal, as it does from the block that marks one that workers are sent to.
+            start = start.relative(Direction.from2DDataValue(request.direction() & 3), 2);
+            if (!level.isInWorldBounds(start)) {
+                return;
+            }
+        }
         // A staircase goes through whatever is there, mostly stone: warn once if no tool of the hive can collect it.
-        HiveHeart heart = HivemindManager.findHeart(player);
         if (!request.confirmed() && heart != null && !toolsCanHarvest(heart, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState())) {
             PacketDistributor.sendToPlayer(player, new com.projecthivemind.network.WeakStairsPayload(request));
             return;
@@ -615,12 +653,18 @@ public final class HiveActions {
             player.displayClientMessage(Component.translatable("message.projecthivemind.construction_limit", com.projecthivemind.build.Constructions.MAX), true);
             return;
         }
-        // The block that marks the staircase goes behind where it starts.
+        // The block that marks the staircase goes behind where it starts (or is the portal that was put down for it).
         Direction dir = stairs.direction();
-        BlockPos anchor = HiveConstructions.findAnchor(level, heart, start.getX() - dir.getStepX() * 2, start.getZ() - dir.getStepZ() * 2, java.util.Set.of());
+        BlockPos anchor = site != null ? site.pos()
+                : HiveConstructions.findAnchor(level, heart, start.getX() - dir.getStepX() * 2, start.getZ() - dir.getStepZ() * 2, java.util.Set.of());
+        if (site != null) {
+            heart.constructions().sites().remove(site);
+        }
         com.projecthivemind.build.Construction construction = com.projecthivemind.build.Construction.ofStairs(level.dimension(), anchor, stairs);
         HiveConstructions.place(level, heart, construction);
-        HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(start), construction.maxWorkers()));
+        if (!workers.isEmpty()) {
+            HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(start), construction.maxWorkers()));
+        }
     }
 
     /**
@@ -638,7 +682,12 @@ public final class HiveActions {
         if (heart == null || height < TowerPlan.MIN_HEIGHT || height > level.getHeight()) {
             return;
         }
-        BlockPos clicked = request.pos();
+        // From the Constructions tab: no workers, and the block is the ground under a construction portal that has not been configured. The
+        // tower then stands beside the portal, where the portal would have been put for it.
+        TowerShape shape = TowerShape.byIndex(request.shape());
+        com.projecthivemind.build.Constructions.Site site = request.unitIds().isEmpty()
+                ? heart.constructions().siteAt(level.dimension(), request.pos().above()) : null;
+        BlockPos clicked = site != null ? request.pos().offset(-(shape.radius() + 3), 0, 0) : request.pos();
         // A tower must fit under the top of the world, and a shaft above the bottom of it.
         if (!level.isInWorldBounds(clicked) || (request.direction() == TowerDirection.UP.ordinal() && clicked.getY() + height + 2 >= level.getMaxBuildHeight())
                 || (request.direction() == TowerDirection.DOWN.ordinal() && clicked.getY() - height < level.getMinBuildHeight())) {
@@ -656,8 +705,7 @@ public final class HiveActions {
         }
 
         List<Mob> workers = commandable(player, level, request.unitIds(), UnitKind.WORKER);
-        TowerShape shape = TowerShape.byIndex(request.shape());
-        if (workers.size() < shape.minWorkers()) {
+        if (site == null && workers.size() < shape.minWorkers()) {
             player.displayClientMessage(Component.translatable(shape.minWorkers() > 1 ? "message.projecthivemind.tower_needs_workers" : "message.projecthivemind.no_workers"), true);
             return;
         }
@@ -669,14 +717,20 @@ public final class HiveActions {
         }
         // One worker to a staircase and no more: of the workers selected, the ones nearest the site take the job, and
         // the rest are left alone to do whatever they were doing.
-        Vec3 site = Vec3.atCenterOf(clicked);
-        workers = workers.stream().sorted(java.util.Comparator.comparingDouble(worker -> worker.distanceToSqr(site)))
+        Vec3 spot = Vec3.atCenterOf(clicked);
+        workers = workers.stream().sorted(java.util.Comparator.comparingDouble(worker -> worker.distanceToSqr(spot)))
                 .limit(shape.maxWorkers()).toList();
         TowerPlan plan = new TowerPlan(clicked, shape, direction, height, true, request.torches());
         // Only the bits of the materials that exist count; with none left there is nothing to build from.
         int materials = request.materials() & ((1 << TowerMaterial.values().length) - 1);
+        // The Custom material is any block that can be built with plainly and has stairs: anything else sent is ignored.
+        net.minecraft.world.item.Item customItem = com.projecthivemind.build.Construction.customItem(request.custom());
+        if (customItem != null && (HiveWorker.fillBlock(customItem) == null || TowerSet.stairsFor(customItem) == null)) {
+            customItem = null;
+        }
+        String customName = customItem == null ? "" : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(customItem).toString();
         Optional<TowerSet> set = materials == 0 ? Optional.empty()
-                : TowerSet.choose(materials, heart.getStorage(), plan.blockCount(), plan.stairCount());
+                : TowerSet.choose(materials, heart.getStorage(), plan.blockCount(), plan.stairCount(), customItem);
         if (set.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.tower_no_material"), true);
             return;
@@ -691,11 +745,16 @@ public final class HiveActions {
         for (TowerPlan.Placement placement : plan.placements()) {
             reserved.add(HiveConstructions.columnKey(placement.pos().getX(), placement.pos().getZ()));
         }
-        BlockPos anchor = HiveConstructions.findAnchor(level, heart, clicked.getX() + shape.radius() + 3, clicked.getZ(), reserved);
+        BlockPos anchor = site != null ? site.pos() : HiveConstructions.findAnchor(level, heart, clicked.getX() + shape.radius() + 3, clicked.getZ(), reserved);
+        if (site != null) {
+            heart.constructions().sites().remove(site);
+        }
         com.projecthivemind.build.Construction construction = com.projecthivemind.build.Construction.ofTower(level.dimension(), anchor,
-                new TowerBuild(plan, set.get()), materials);
+                new TowerBuild(plan, set.get()), materials, customName);
         HiveConstructions.place(level, heart, construction);
-        HiveConstructions.assign(player, heart, construction, workers);
+        if (!workers.isEmpty()) {
+            HiveConstructions.assign(player, heart, construction, workers);
+        }
         syncActions(player, heart);
     }
 
@@ -788,6 +847,12 @@ public final class HiveActions {
         }
         com.projecthivemind.build.Construction construction = constructionAt(player, heart, request.pos());
         if (construction == null) {
+            // A construction portal that was never configured is simply taken down.
+            com.projecthivemind.build.Constructions.Site site = heart.constructions().siteAt(player.serverLevel().dimension(), request.pos());
+            if (site != null) {
+                HiveConstructions.removeSite(heart, site);
+                syncActions(player, heart);
+            }
             return;
         }
         HiveConstructions.finish(heart, construction);
@@ -824,6 +889,45 @@ public final class HiveActions {
         ((HiveUnit) scout).setAction(UnitAction.useItem(pos, request.face()));
         syncActions(player, heart);
     }
+
+    /**
+     * A worker puts down a construction portal against this face of this block. Only a worker within 10 blocks of the spot is sent; with none, the
+     * player is told so (in red) and nothing happens.
+     */
+    public static void placeConstructionSite(ServerPlayer player, com.projecthivemind.network.PlaceConstructionSitePayload request) {
+        if (HivemindManager.get(player).stage() != HivemindStage.HIVE) {
+            return;
+        }
+        ServerLevel level = player.serverLevel();
+        HiveHeart heart = HivemindManager.findHeart(player);
+        BlockPos target = request.pos().relative(request.face());
+        if (heart == null || !level.isInWorldBounds(target) || !level.isLoaded(target)) {
+            return;
+        }
+        if (heart.constructions().total() >= com.projecthivemind.build.Constructions.MAX) {
+            player.displayClientMessage(Component.translatable("message.projecthivemind.construction_site_limit").withStyle(net.minecraft.ChatFormatting.RED), true);
+            return;
+        }
+        Vec3 spot = Vec3.atCenterOf(target);
+        HiveWorker nearest = null;
+        for (UUID id : HivemindManager.get(player).allUnits()) {
+            if (level.getEntity(id) instanceof HiveWorker worker && worker.isAlive()
+                    && worker.distanceToSqr(spot) <= SITE_SCOUT_RANGE * SITE_SCOUT_RANGE
+                    && (nearest == null || worker.distanceToSqr(spot) < nearest.distanceToSqr(spot))) {
+                nearest = worker;
+            }
+        }
+        if (nearest == null) {
+            player.displayClientMessage(Component.translatable("message.projecthivemind.construction_no_worker", (int) SITE_SCOUT_RANGE).withStyle(net.minecraft.ChatFormatting.RED), true);
+            return;
+        }
+        nearest.getNavigation().stop();
+        nearest.setAction(UnitAction.constructionSite(request.pos(), request.face()));
+        syncActions(player, heart);
+    }
+
+    /** How near a worker has to be to the spot of a new construction portal, in blocks. */
+    private static final double SITE_SCOUT_RANGE = 10.0D;
 
     /** A scout places a dehydrator against the clicked face of a block (once the hive has consumed a sponge and a cauldron). */
     public static void placeDehydrator(ServerPlayer player, com.projecthivemind.network.PlaceDehydratorPayload request) {

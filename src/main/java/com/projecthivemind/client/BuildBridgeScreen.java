@@ -44,6 +44,14 @@ public class BuildBridgeScreen extends Screen {
     private Button torchesButton;
     private Button buildButton;
 
+    /** The construction portal this bridge starts from, when it is ordered from the Constructions tab (no workers then); null otherwise. */
+    private BlockPos site;
+
+    public BuildBridgeScreen forSite(BlockPos portal) {
+        this.site = portal.immutable();
+        return this;
+    }
+
     public BuildBridgeScreen(List<Integer> workers, BlockPos dest) {
         super(Component.translatable("screen.projecthivemind.bridge.title"));
         this.workers = List.copyOf(workers);
@@ -109,8 +117,8 @@ public class BuildBridgeScreen extends Screen {
                     tag.putInt("Width", deckWidth);
                     PacketDistributor.sendToServer(new com.projecthivemind.network.UpdateConstructionPayload(editing, tag));
                 } else {
-                    PacketDistributor.sendToServer(new BuildBridgePayload(workers, dest, BuiltInRegistries.ITEM.getKey(deck).toString(),
-                            fences ? BuiltInRegistries.ITEM.getKey(fence).toString() : "", torches, deckWidth));
+                    PacketDistributor.sendToServer(BuildBridgePayload.of(workers, dest, BuiltInRegistries.ITEM.getKey(deck).toString(),
+                            fences ? BuiltInRegistries.ITEM.getKey(fence).toString() : "", torches, deckWidth, site == null ? BuildBridgePayload.NO_SITE : site));
                 }
                 onClose();
             }

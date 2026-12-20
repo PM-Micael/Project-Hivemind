@@ -36,6 +36,10 @@ public final class ClientPayloads {
         }
     }
 
+    public static void onControlState(ControlStatePayload payload, IPayloadContext context) {
+        com.projecthivemind.client.ClientControl.setControlled(payload.scoutId());
+    }
+
     public static void onControlHotbar(ControlHotbarPayload payload, IPayloadContext context) {
         com.projecthivemind.client.ClientControl.setHotbar(payload.stacks(), payload.counts(), payload.selected());
     }

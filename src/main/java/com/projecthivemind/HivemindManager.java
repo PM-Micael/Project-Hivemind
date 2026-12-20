@@ -81,7 +81,7 @@ public final class HivemindManager {
     private HivemindManager() {
     }
 
-    private static void forceMode(ServerPlayer player, GameType mode) {
+    static void forceMode(ServerPlayer player, GameType mode) {
         applyingMode = true;
         try {
             player.setGameMode(mode);
@@ -139,7 +139,8 @@ public final class HivemindManager {
         HivemindData data = get(player);
         setLarvaScale(player, data.stage() == HivemindStage.LARVA);
         if (data.stage() == HivemindStage.HIVE) {
-            GameType wanted = data.normalInventory() ? GameType.CREATIVE : GameType.SPECTATOR;
+            // While the player plays a scout their body walks the world as an adventurer (it must be solid); otherwise it is the camera.
+            GameType wanted = data.normalInventory() ? GameType.CREATIVE : ScoutControl.isControlling(player) ? GameType.ADVENTURE : GameType.SPECTATOR;
             if (player.gameMode.getGameModeForPlayer() != wanted) {
                 forceMode(player, wanted);
             }
@@ -1367,6 +1368,10 @@ public final class HivemindManager {
 
     public static void onKill(LivingEntity victim, DamageSource source) {
         Entity killer = source.getEntity();
+        // The body of a player who plays a scout kills for the scout.
+        if (killer instanceof ServerPlayer body && ScoutControl.controlled(body) != null) {
+            killer = ScoutControl.controlled(body);
+        }
         if (killer instanceof HiveUnit unit && victim instanceof Mob && !(victim instanceof HiveUnit) && !(victim instanceof HiveHeart)) {
             HiveHeart heart = unit.findHeart();
             if (heart != null) {

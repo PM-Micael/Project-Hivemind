@@ -154,6 +154,10 @@ public class HiveHeart extends Mob {
     private String lastMusic = "";
     /** The food the hive eats from: put in the hive menu, under the armor slots. Only food goes in. */
     private final SimpleContainer foodSlot = new SimpleContainer(1);
+    /** What the hive makes of what it eats: a creep block for each saturation it uses up. One slot with room for millions. Saved. */
+    private final HiveStorage pooSlot = new HiveStorage(1, () -> POO_STACK_MULTIPLIER);
+    private static final int POO_STACK_MULTIPLIER = 1_000_000;
+    private static final String POO_TAG = "PooSlot";
     /** The trash: what the player put there stays until another item is put over it. One slot, holding a stack as large as the storage's. Saved. */
     private final HiveStorage trash = new HiveStorage(1, () -> 1000);
     /** The hive's hunger: see HiveFood. */
@@ -1271,6 +1275,17 @@ public class HiveHeart extends Mob {
         return foodSlot;
     }
 
+    public SimpleContainer pooSlot() {
+        return pooSlot;
+    }
+
+    /** The hive passes this many creep blocks (what is left over when the slot is full is lost). */
+    public void producePoo(int count) {
+        if (count > 0) {
+            pooSlot.addItem(new ItemStack(com.projecthivemind.ModBlocks.CREEP_BLOCK_ITEM.get(), count));
+        }
+    }
+
     /** Keeps the food slot full: while it holds less than a full stack, the same food (same item and data) is moved in from the hive's storage. Once a second. */
     private void refillFoodSlot() {
         ItemStack held = foodSlot.getItem(0);
@@ -1468,7 +1483,7 @@ public class HiveHeart extends Mob {
             int x = center.getX() + dx;
             int z = center.getZ() + dz;
             BlockPos pos = new BlockPos(x, center.getY() - 1 - this.random.nextInt(CREEP_DEPTH), z);
-            boolean fillEmpty = true;
+            boolean fillEmpty = CREEP_FILLS_EMPTY_SPACE;
             if (this.random.nextBoolean() && level.hasChunkAt(pos)) {
                 // Or the top of the ground there, however high or low it is: the creep follows hills and valleys. Never fills empty space.
                 int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
@@ -1484,7 +1499,10 @@ public class HiveHeart extends Mob {
         }
     }
 
-    /** One block becomes creep: empty space is filled, a solid full block is turned; fluids, things with contents, unbreakable blocks and the hive's own blocks are left. */
+    /** Whether the creep fills empty space (air) too. Off for now: it only turns dirt. */
+    private static final boolean CREEP_FILLS_EMPTY_SPACE = false;
+
+    /** One block becomes creep: only dirt (and the grassy kinds of it) is turned; empty space is filled too if CREEP_FILLS_EMPTY_SPACE is on. */
     private static void creepInto(ServerLevel level, BlockPos pos, boolean fillEmpty) {
         net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
         if (state.is(com.projecthivemind.ModBlocks.CREEP) || !state.getFluidState().isEmpty()) {
@@ -1492,6 +1510,9 @@ public class HiveHeart extends Mob {
         }
         boolean empty = state.isAir() || state.canBeReplaced();
         if (empty && !fillEmpty) {
+            return;
+        }
+        if (!empty && !com.projecthivemind.ModBlocks.isInfectable(state)) {
             return;
         }
         if (!empty) {
@@ -1770,10 +1791,12 @@ public class HiveHeart extends Mob {
         food.save(tag);
         tag.put("Constructions", constructions.save());
         tag.put("KeptSites", constructions.saveKept());
+        tag.put("ConstructionSites", constructions.saveSites());
         tag.put(SCOUT_HAND_TAG, ContainerHelper.saveAllItems(new CompoundTag(), scoutHand.getItems(), registryAccess()));
         tag.put(JUKEBOX_TAG, ContainerHelper.saveAllItems(new CompoundTag(), jukeboxSlot.getItems(), registryAccess()));
         tag.put(FOOD_SLOT_TAG, ContainerHelper.saveAllItems(new CompoundTag(), foodSlot.getItems(), registryAccess()));
         tag.put(TRASH_TAG, trash.save(registryAccess()));
+        tag.put(POO_TAG, pooSlot.save(registryAccess()));
         tag.putLongArray(EXPLORED_TAG, exploredChunks.stream().mapToLong(Long::longValue).toArray());
         tag.put(STORAGE_TAG, storage.save(registryAccess()));
         tag.putLong(EVOLVE_TAG, evolveMask);
@@ -1858,9 +1881,14 @@ public class HiveHeart extends Mob {
         food.load(tag);
         constructions.load(tag.getList("Constructions", Tag.TAG_COMPOUND));
         constructions.loadKept(tag.getList("KeptSites", Tag.TAG_COMPOUND));
+        constructions.loadSites(tag.getList("ConstructionSites", Tag.TAG_COMPOUND));
         trash.clearContent();
         if (tag.contains(TRASH_TAG)) {
             trash.load(tag.getCompound(TRASH_TAG), registryAccess());
+        }
+        pooSlot.clearContent();
+        if (tag.contains(POO_TAG)) {
+            pooSlot.load(tag.getCompound(POO_TAG), registryAccess());
         }
         foodSlot.clearContent();
         if (tag.contains(FOOD_SLOT_TAG)) {

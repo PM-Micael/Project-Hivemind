@@ -7,7 +7,9 @@ public enum TowerMaterial {
     /** Cobblestone, with cobblestone stairs. */
     COBBLESTONE("cobblestone"),
     /** Cobbled deepslate or deepslate, with cobbled deepslate stairs. */
-    DEEPSLATE("deepslate");
+    DEEPSLATE("deepslate"),
+    /** Any block the player picks that has stairs to go with it. */
+    CUSTOM("custom");
 
     private final String key;
 

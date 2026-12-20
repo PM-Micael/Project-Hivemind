@@ -19,6 +19,8 @@ public record ControlInputPayload(float forward, float strafe, int flags, float 
     public static final int ATTACK = 8;
     /** The use button is held: use the item, open the block. */
     public static final int USE = 16;
+    /** The attack button was pressed (at least once) since the last tick, even if it is up again now: a click shorter than a tick still counts. */
+    public static final int ATTACK_CLICK = 32;
 
     public static final Type<ControlInputPayload> TYPE = new Type<>(ProjectHivemind.id("control_input"));
     public static final StreamCodec<RegistryFriendlyByteBuf, ControlInputPayload> STREAM_CODEC = StreamCodec.composite(
