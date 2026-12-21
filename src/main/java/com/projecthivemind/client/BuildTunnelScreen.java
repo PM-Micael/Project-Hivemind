@@ -26,7 +26,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public class BuildTunnelScreen extends Screen {
     private static final int WIDTH = 270;
-    private static final int HEIGHT = 250;
+    private static final int HEIGHT = 276;
     private static final String[] SIZE_NAMES = {"1x2", "2x2", "3x3", "5x5"};
     private static final Direction[] WAYS = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
 
@@ -47,6 +47,11 @@ public class BuildTunnelScreen extends Screen {
     private final java.util.List<Button> lengthButtons = new java.util.ArrayList<>();
     /** The tunnel goes on until it is cancelled: a new stretch is dug whenever the last is done. */
     private boolean endless;
+    /** The workers go out of their way for ore they can see, up to this far from the tunnel (see oreOn). */
+    private boolean oreOn;
+    private int oreRadius = 8;
+    private Button oreButton;
+    private net.minecraft.client.gui.components.EditBox oreBox;
 
     public BuildTunnelScreen(List<Integer> workers, BlockPos site) {
         super(Component.translatable("screen.projecthivemind.tunnel.title"));
@@ -70,6 +75,20 @@ public class BuildTunnelScreen extends Screen {
         this.length = Math.max(BridgeJob.TUNNEL_MIN_LENGTH, Math.min(BridgeJob.TUNNEL_MAX_LENGTH, config.getInt("Length")));
         this.way = Direction.from2DDataValue(config.getInt("Direction") & 3);
         this.endless = config.getBoolean("Endless");
+        this.oreOn = config.getInt("OreRadius") > 0;
+        this.oreRadius = oreOn ? config.getInt("OreRadius") : 8;
+    }
+
+    /** The radius to send: 0 when the option is off. */
+    private int oreValue() {
+        if (!oreOn) {
+            return 0;
+        }
+        try {
+            return Math.max(1, Math.min(com.projecthivemind.build.Construction.MAX_ORE_RADIUS, Integer.parseInt(oreBox.getValue().trim())));
+        } catch (NumberFormatException e) {
+            return Math.max(1, oreRadius);
+        }
     }
 
     @Nullable
@@ -115,6 +134,16 @@ public class BuildTunnelScreen extends Screen {
             endless = !endless;
             refresh();
         }).bounds(left + 12, top + 172, full, 20).build());
+        oreButton = addRenderableWidget(Button.builder(Component.empty(), button -> {
+            oreOn = !oreOn;
+            refresh();
+        }).bounds(left + 12, top + 196, full - 58, 20).build());
+        oreButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("screen.projecthivemind.tunnel.ore.tooltip")));
+        oreBox = addRenderableWidget(new net.minecraft.client.gui.components.EditBox(font, left + 12 + full - 52, top + 197, 52, 18, Component.empty()));
+        oreBox.setMaxLength(2);
+        oreBox.setFilter(text -> text.matches("\\d*"));
+        oreBox.setValue(String.valueOf(oreRadius));
+        oreBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("screen.projecthivemind.tunnel.ore.radius")));
         buildButton = addRenderableWidget(Button.builder(Component.translatable(editing != null ? "screen.projecthivemind.construction.save" : "screen.projecthivemind.tunnel.build"), button -> {
             if (editing != null) {
                 CompoundTag tag = new CompoundTag();
@@ -123,9 +152,10 @@ public class BuildTunnelScreen extends Screen {
                 tag.putInt("Length", length);
                 tag.putInt("Direction", way.get2DDataValue());
                 tag.putBoolean("Endless", endless);
+                tag.putInt("OreRadius", oreValue());
                 PacketDistributor.sendToServer(new com.projecthivemind.network.UpdateConstructionPayload(editing, tag));
             } else {
-                PacketDistributor.sendToServer(new BuildTunnelPayload(workers, site, way.get2DDataValue() | (endless ? 4 : 0), size, length,
+                PacketDistributor.sendToServer(new BuildTunnelPayload(workers, site, way.get2DDataValue() | (endless ? 4 : 0) | (oreValue() << 3), size, length,
                         BuiltInRegistries.ITEM.getKey(block).toString()));
             }
             onClose();
@@ -140,6 +170,8 @@ public class BuildTunnelScreen extends Screen {
         blockButton.setMessage(Component.translatable("screen.projecthivemind.tunnel.block", block.getDescription()));
         endlessButton.setMessage(Component.translatable(endless ? "screen.projecthivemind.tunnel.endless.on" : "screen.projecthivemind.tunnel.endless.off"));
         endlessButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("screen.projecthivemind.tunnel.endless.tooltip")));
+        oreButton.setMessage(Component.translatable(oreOn ? "screen.projecthivemind.tunnel.ore.on" : "screen.projecthivemind.tunnel.ore.off"));
+        oreBox.setEditable(oreOn);
         for (Button lengthButton : lengthButtons) {
             lengthButton.active = !endless;
         }
@@ -174,7 +206,7 @@ public class BuildTunnelScreen extends Screen {
         Component shown = Component.translatable("screen.projecthivemind.tunnel.blocks", length);
         int step = (WIDTH - 24 - 3 * 4 - 90) / 4;
         graphics.drawCenteredString(font, shown, left + 12 + 2 * (step + 4) + 45, top + 154, 0xFFFFFF);
-        graphics.drawString(font, Component.translatable("screen.projecthivemind.tunnel.note"), left + 12, top + 200, 0x909090, false);
+        graphics.drawString(font, Component.translatable("screen.projecthivemind.tunnel.note"), left + 12, top + 222, 0x909090, false);
     }
 
     @Override

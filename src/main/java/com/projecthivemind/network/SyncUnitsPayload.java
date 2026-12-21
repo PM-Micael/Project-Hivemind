@@ -17,7 +17,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * always see every unit (one far away is not tracked), so the list comes from the server, along with each unit's job,
  * health and, for a collector, its planting task.
  */
-public record SyncUnitsPayload(List<Entry> units) implements CustomPacketPayload {
+public record SyncUnitsPayload(List<Entry> units, List<Integer> dead) implements CustomPacketPayload {
     public static final int MAX_ENTRIES = 64;
 
     /** A unit's health and the most it can have, in health points. */
@@ -114,7 +114,13 @@ public record SyncUnitsPayload(List<Entry> units) implements CustomPacketPayload
     public static final Type<SyncUnitsPayload> TYPE = new Type<>(ProjectHivemind.id("sync_units"));
     public static final StreamCodec<RegistryFriendlyByteBuf, SyncUnitsPayload> STREAM_CODEC = StreamCodec.composite(
             Entry.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ENTRIES)), SyncUnitsPayload::units,
+            ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(256)), SyncUnitsPayload::dead,
             SyncUnitsPayload::new);
+
+    /** How a dead unit's slot is told: its kind and its number (from 1) in one number. */
+    public static int deadCode(int kind, int number) {
+        return kind * 1000 + number;
+    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

@@ -32,7 +32,7 @@ public class CompactHiveScreen extends AbstractContainerScreen<HiveMenu> {
     private static final int GROUPS = HiveMenu.GROUP_STORAGE | HiveMenu.GROUP_CRAFT | HiveMenu.GROUP_COMPACT;
     /** The workstation groups whose slots are hidden, all but the crafting grid. */
     private static final int[] OTHER_STATIONS = {HiveMenu.GROUP_FURNACE, HiveMenu.GROUP_BREWING, HiveMenu.GROUP_ENCHANT, HiveMenu.GROUP_JUKEBOX,
-            HiveMenu.GROUP_CARTOGRAPHY, HiveMenu.GROUP_ANVIL, HiveMenu.GROUP_TRASH};
+            HiveMenu.GROUP_CARTOGRAPHY, HiveMenu.GROUP_ANVIL, HiveMenu.GROUP_SMITHING, HiveMenu.GROUP_TRASH};
 
     private final Inventory inventory;
     private EditBox search;

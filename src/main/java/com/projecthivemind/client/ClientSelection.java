@@ -31,7 +31,20 @@ public final class ClientSelection {
         return owner != null && owner.equals(localPlayer);
     }
 
+    /** The unit a Go button just sent the camera to: outlined in green for two seconds, whatever else it is. */
+    private static int flashed = -1;
+    private static long flashUntil;
+    private static final int GREEN = 0x55FF55;
+
+    public static void flash(int entityId) {
+        flashed = entityId;
+        flashUntil = System.currentTimeMillis() + 2000L;
+    }
+
     public static int outlineColor(int entityId) {
+        if (entityId == flashed && System.currentTimeMillis() <= flashUntil) {
+            return GREEN;
+        }
         return SELECTED.contains(entityId) ? YELLOW : WHITE;
     }
 

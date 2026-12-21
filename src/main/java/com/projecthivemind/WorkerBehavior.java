@@ -48,6 +48,12 @@ public record WorkerBehavior(boolean mineOre, int oreRadius, boolean chopLogs, i
     private static final int NOT_AT_HEART = 65536;
 
     public WorkerBehavior {
+        // Staying inside the hive border is not an option: a worker always does, unless it is in a team or on a construction (the goals check that).
+        stayInside = true;
+        // Two options were taken away: harvesting crops, and felling trees by range (it is one tree option now: whoever had the range one has the border one).
+        harvestCrops = false;
+        fellTrees = fellTrees || chopLogs;
+        chopLogs = false;
         oreRadius = Mth.clamp(oreRadius, 0, MAX_RADIUS);
         logRadius = Mth.clamp(logRadius, 0, MAX_RADIUS);
         fleeRadius = Mth.clamp(fleeRadius, 0, MAX_RADIUS);

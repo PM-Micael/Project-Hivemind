@@ -10,9 +10,8 @@ import net.minecraft.world.item.Items;
  * The hive's evolution tasks: an item the hive has to consume to gain an upgrade. Each task is done once. The tasks that are done, and
  * their rewards, are shown on the Evolve tab of the hive menu; the item is consumed through the evolve slot on the Hive tab.
  *
- * <p>There are two kinds of reward. Consuming a workstation (a crafting table, a furnace, a brewing stand) lets the hive use that
- * workstation. Consuming a block of metal lets a stack of anything stackable in the hive's storage hold one more full stack, and those
- * add up (a stack of 64 holds 128 with one done, 192 with two, and so on).
+ * <p>Consuming a workstation (a crafting table, a furnace, a brewing stand) lets the hive use that workstation, and the other items each give
+ * an upgrade of their own (see {@link Reward}). None of them changes the storage stack size: that comes from the hive's level alone.
  *
  * <p>Each task has its own fixed bit in the mask of tasks done, which is saved: new tasks get new bits, and the order here is only the
  * order they are shown in.
@@ -23,11 +22,8 @@ public enum EvolveTask {
     BREWING_STAND(Items.BREWING_STAND, 7, Reward.BREWING),
     COPPER(Items.COPPER_BLOCK, 0, Reward.ABSORPTION),
     IRON(Items.IRON_BLOCK, 1, Reward.GOLEM),
-    GOLD(Items.GOLD_BLOCK, 2, Reward.STACK_SIZE),
-    DIAMOND(Items.DIAMOND_BLOCK, 3, Reward.STACK_SIZE),
     NETHERITE(Items.NETHERITE_BLOCK, 4, Reward.FIRE_PROOF),
     ENDER_PEARL(Items.ENDER_PEARL, 19, Reward.RESPAWN),
-    LAPIS(Items.LAPIS_BLOCK, 17, Reward.STACK_SIZE),
     REDSTONE(Items.REDSTONE_BLOCK, 18, Reward.REDSTONE),
     SHULKER_BOX(Items.SHULKER_BOX, 8, Reward.SHULKER_TURRET),
     CACTUS(Items.CACTUS, 9, Reward.THORNS),
@@ -38,10 +34,6 @@ public enum EvolveTask {
     JUKEBOX(Items.JUKEBOX, 15, Reward.MUSIC),
     CARVED_PUMPKIN(Items.CARVED_PUMPKIN, 16, Reward.ENDER_PEACE),
     TURTLE_SHELL(Items.TURTLE_HELMET, 11, Reward.DEFENCE),
-    LEATHER_HORSE_ARMOR(Items.LEATHER_HORSE_ARMOR, 20, Reward.DEFENCE),
-    IRON_HORSE_ARMOR(Items.IRON_HORSE_ARMOR, 21, Reward.DEFENCE),
-    GOLDEN_HORSE_ARMOR(Items.GOLDEN_HORSE_ARMOR, 22, Reward.DEFENCE),
-    DIAMOND_HORSE_ARMOR(Items.DIAMOND_HORSE_ARMOR, 23, Reward.DEFENCE),
     WOLF_ARMOR(Items.WOLF_ARMOR, 24, Reward.DEFENCE),
     CARTOGRAPHY_TABLE(Items.CARTOGRAPHY_TABLE, 25, Reward.CARTOGRAPHY),
     ANVIL(Items.ANVIL, 26, Reward.ANVIL),
@@ -56,11 +48,12 @@ public enum EvolveTask {
     ENDER_EYE(Items.ENDER_EYE, 35, Reward.REINFORCEMENTS),
     CAULDRON(Items.CAULDRON, 36, Reward.FLUIDS),
     SPONGE(Items.SPONGE, 37, Reward.DEHYDRATOR),
-    BEE_NEST(Items.BEE_NEST, 38, Reward.HONEY);
+    BEE_NEST(Items.BEE_NEST, 38, Reward.HONEY),
+    SMITHING_TABLE(Items.SMITHING_TABLE, 39, Reward.SMITHING);
 
     /** What a task gives. */
     public enum Reward {
-        CRAFTING, FURNACE, BREWING, STACK_SIZE, SHULKER_TURRET, THORNS, ENCHANTING, DEFENCE, SONIC_BOOM, POISON, WITHER, MUSIC, ENDER_PEACE, RESPAWN, CARTOGRAPHY, ANVIL, LIGHT, SWIFT_SOLDIERS, SLOW_ENEMIES, UNDYING, XP_TRICKLE, GUARDIAN_BEAM, RECIPE_MEMORY, CHEAP_ACTIONS, ABSORPTION, GOLEM, FIRE_PROOF, REDSTONE, REINFORCEMENTS, FLUIDS, DEHYDRATOR, HONEY
+        CRAFTING, FURNACE, BREWING, SHULKER_TURRET, THORNS, ENCHANTING, DEFENCE, SONIC_BOOM, POISON, WITHER, MUSIC, ENDER_PEACE, RESPAWN, CARTOGRAPHY, ANVIL, LIGHT, SWIFT_SOLDIERS, SLOW_ENEMIES, UNDYING, XP_TRICKLE, GUARDIAN_BEAM, RECIPE_MEMORY, CHEAP_ACTIONS, ABSORPTION, GOLEM, FIRE_PROOF, REDSTONE, REINFORCEMENTS, FLUIDS, DEHYDRATOR, HONEY, SMITHING
     }
 
     private final Item item;
@@ -134,14 +127,9 @@ public enum EvolveTask {
     /** What a slot holds of an item that does not stack on its own (tools, armor, potions) when it is exactly the same, before the multiplier. */
     public static final int UNSTACKABLE_BASE = 16;
 
-    /** How many full stacks a storage slot holds, with these tasks done and at this hive level: 1 to begin with, one more for each task that gives stack size, and one for each hive level from 2 to 6. */
+    /** How many full stacks a storage slot holds, with these tasks done and at this hive level: 1 to begin with, and one more for each hive level from 2 to 6 (no evolution task gives any). */
     public static int stackMultiplier(long doneMask, int hiveLevel) {
         int multiplier = 1 + Math.max(0, Math.min(hiveLevel, LAST_STACK_LEVEL) - 1);
-        for (EvolveTask task : values()) {
-            if (task.reward == Reward.STACK_SIZE && task.doneIn(doneMask)) {
-                multiplier++;
-            }
-        }
         return multiplier;
     }
 

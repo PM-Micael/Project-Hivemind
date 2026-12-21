@@ -124,6 +124,15 @@ public final class HiveSelection {
             ContextMenu.close();
         }
 
+        // Choosing a collector's planting spots ends with any screen (Escape included).
+        if (plantCollector >= 0) {
+            if (minecraft.screen != null || !HiveCamera.controlling(minecraft) || ClientUnits.entry(plantCollector) == null) {
+                endPlantPick(minecraft);
+            } else {
+                minecraft.gui.setOverlayMessage(Component.translatable(plantSapling ? "message.projecthivemind.plant_pick.sapling" : "message.projecthivemind.plant_pick"), false);
+            }
+        }
+
         // A scout the player is controlling counts as selected for as long as it is controlled (and is not left selected afterwards unless it was before).
         var controlled = ClientControl.scout();
         if (controlled != null) {
@@ -229,6 +238,16 @@ public final class HiveSelection {
 
         // While the context menu is up, a click is for the menu: left picks an option, anything else dismisses it.
         // A right click elsewhere carries on below, so it opens a fresh menu where the cursor now is.
+        // Choosing planting spots for a collector: left click on a block adds it (or takes it off again), right click is done.
+        if (plantCollector >= 0) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                pickPlantSpot(minecraft);
+            } else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                endPlantPick(minecraft);
+            }
+            return;
+        }
+
         if (ContextMenu.isOpen()) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 ContextMenu.click(minecraft);
@@ -268,14 +287,6 @@ public final class HiveSelection {
         boolean mobHit = mob != null && (!blockHit || mob.distanceSqr() < ray.get().from().distanceToSqr(hit.getLocation()));
         if (!mobHit && !blockHit) {
             return;
-        }
-        // A construction block: its settings open (what it builds, or the choice of what it is to build).
-        if (!mobHit) {
-            com.projecthivemind.network.SyncConstructionsPayload.Info construction = ClientConstructions.at(hit.getBlockPos());
-            if (construction != null) {
-                ConstructionSiteScreen.configure(minecraft, construction);
-                return;
-            }
         }
 
         List<Integer> selected = List.copyOf(ClientSelection.selected());
@@ -488,12 +499,6 @@ public final class HiveSelection {
             ContextMenu.open(minecraft, portalCursor[0], portalCursor[1], portalOptions, hit.getBlockPos(), -1);
             return;
         }
-        // A construction block has its own menu: Work, Options and, once it is done, Finish.
-        com.projecthivemind.network.SyncConstructionsPayload.Info construction = ClientConstructions.at(hit.getBlockPos());
-        if (construction != null) {
-            openConstructionMenu(minecraft, construction, selected);
-            return;
-        }
         // One collector selected: the only things to offer are its tasks, and only inside the hive border.
         List<Integer> collectors = unitsOfKind(minecraft, selected, UnitKind.COLLECTOR);
         if (!collectors.isEmpty()) {
@@ -548,12 +553,6 @@ public final class HiveSelection {
                 options.add(new ContextMenu.Option(Component.translatable("action.projecthivemind.place_portal"),
                         () -> PacketDistributor.sendToServer(new com.projecthivemind.network.PlacePortalPayload(selected, pos, portalFace, false))));
             }
-            // A scout can place a dehydrator against the face that was clicked, once the hive can store fluids and has consumed a sponge.
-            if (ClientState.dehydrators() && selectionHas(minecraft, selected, UnitKind.SCOUT)) {
-                Direction dehydratorFace = hit.getDirection();
-                options.add(new ContextMenu.Option(Component.translatable("action.projecthivemind.place_dehydrator"),
-                        () -> PacketDistributor.sendToServer(new com.projecthivemind.network.PlaceDehydratorPayload(selected, pos, dehydratorFace))));
-            }
             // Workers can construct on the block: a staircase down, a tower or shaft, a bridge.
             // A scout that is selected also builds: it is the team's conduit, so the build goes to the workers following it.
             List<Integer> builders = withTeamWorkers(minecraft, selected);
@@ -591,65 +590,52 @@ public final class HiveSelection {
         return -1;
     }
 
-    /**
-     * The menu of a construction block. "Work" puts the selected workers on it (a selected team scout puts its team's workers on it), unless it is
-     * done. "Options" opens the settings it was started with, to change. With workers selected, "Finish" (at any time, done or not) asks to confirm and
-     * then takes the block away and the workers off it.
-     */
-    private static void openConstructionMenu(Minecraft minecraft, com.projecthivemind.network.SyncConstructionsPayload.Info construction, List<Integer> selected) {
-        BlockPos pos = construction.pos();
-        if (construction.kind() == com.projecthivemind.network.SyncConstructionsPayload.Info.SITE) {
-            // A construction portal that has not been told what to build: it is set up from the Constructions tab, and can be taken down here.
-            int[] siteCursor = ContextMenu.cursor(minecraft);
-            ContextMenu.open(minecraft, siteCursor[0], siteCursor[1], List.of(new ContextMenu.Option(Component.translatable("screen.projecthivemind.constructions.remove"),
-                    () -> PacketDistributor.sendToServer(new com.projecthivemind.network.FinishConstructionPayload(pos)))), pos, -1);
-            return;
-        }
-        List<Integer> workers = withTeamWorkers(minecraft, selected);
-        List<ContextMenu.Option> options = new ArrayList<>();
-        boolean done = construction.state() == 2;
-        if (!workers.isEmpty() && !done) {
-            options.add(new ContextMenu.Option(Component.translatable("action.projecthivemind.construction_work", construction.workers(), construction.max()),
-                    () -> PacketDistributor.sendToServer(new com.projecthivemind.network.AssignConstructionPayload(workers, pos))));
-        }
-        options.add(new ContextMenu.Option(Component.translatable("action.projecthivemind.construction_options"), () -> {
-            net.minecraft.nbt.CompoundTag config = construction.config();
-            switch (construction.kind()) {
-                case 0 -> {
-                    if (config.getInt("TunnelSize") > 0) {
-                        minecraft.setScreen(new BuildTunnelScreen(pos, config));
-                    } else if (config.getBoolean("Portal")) {
-                        minecraft.gui.setOverlayMessage(Component.translatable("message.projecthivemind.nether_portal_no_options"), false);
-                    } else if (config.getBoolean("Generator")) {
-                        minecraft.gui.setOverlayMessage(Component.translatable("message.projecthivemind.generator_no_options"), false);
-                    } else {
-                        minecraft.setScreen(new BuildBridgeScreen(pos, config));
-                    }
-                }
-                case 1 -> minecraft.setScreen(new DigStaircaseScreen(pos, config));
-                default -> minecraft.setScreen(new BuildTowerScreen(pos, config));
-            }
-        }));
-        // Finish can be chosen at any time: before it is done the work simply stops where it is, and what is built stays.
-        if (!workers.isEmpty()) {
-            options.add(new ContextMenu.Option(Component.translatable("action.projecthivemind.construction_finish"),
-                    () -> minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
-                        if (confirmed) {
-                            PacketDistributor.sendToServer(new com.projecthivemind.network.FinishConstructionPayload(pos));
-                        }
-                        minecraft.setScreen(null);
-                    }, Component.translatable("screen.projecthivemind.construction.finish_title"),
-                            Component.translatable(done ? "screen.projecthivemind.construction.finish_message" : "screen.projecthivemind.construction.finish_early_message")))));
-        }
-        int[] cursor = ContextMenu.cursor(minecraft);
-        ContextMenu.open(minecraft, cursor[0], cursor[1], options, pos, -1);
-    }
-
     /** True if this block is inside the hive border (as the Heart last told us): collectors only work in there. */
     private static boolean insideHiveBorder(BlockPos pos) {
         BlockPos center = ClientState.borderCenter();
         int radius = ClientState.borderRadius();
         return center != null && Math.abs(pos.getX() - center.getX()) <= radius && Math.abs(pos.getZ() - center.getZ()) <= radius;
+    }
+
+    // ---- choosing a collector's planting spots with left clicks ----
+
+    /** The collector whose spots are being chosen (its entity id), or -1; and whether they are for saplings. */
+    private static int plantCollector = -1;
+    private static boolean plantSapling;
+
+    /** Start choosing spots for a collector (the hive menu has just been closed): each left click on a block adds it, or takes it off if it already is one. */
+    public static void startPlantPick(int collectorId, boolean sapling) {
+        plantCollector = collectorId;
+        plantSapling = sapling;
+    }
+
+    private static void endPlantPick(Minecraft minecraft) {
+        if (plantCollector >= 0) {
+            plantCollector = -1;
+            minecraft.gui.setOverlayMessage(Component.empty(), false);
+        }
+    }
+
+    private static void pickPlantSpot(Minecraft minecraft) {
+        BlockHitResult hit = blockUnderCursor(minecraft);
+        if (hit == null) {
+            return;
+        }
+        BlockPos pos = hit.getBlockPos();
+        if (!insideHiveBorder(pos)) {
+            minecraft.gui.setOverlayMessage(Component.translatable("message.projecthivemind.plant_outside"), false);
+            return;
+        }
+        SyncUnitsPayload.Entry entry = ClientUnits.entry(plantCollector);
+        java.util.List<BlockPos> spots = entry == null ? java.util.List.of() : plantSapling ? entry.task().saplingSpots() : entry.task().spots();
+        int offset = plantSapling ? 10 : 0;
+        boolean removing = spots.contains(pos);
+        PacketDistributor.sendToServer(new SetCollectorTaskPayload(plantCollector, (removing ? 3 : 1) + offset, "", pos));
+        if (removing) {
+            redPuffAbove(pos);
+        } else {
+            puffAbove(pos);
+        }
     }
 
     /** The menu for a block with a collector selected: set the soil it plants on (and clear it, if one is set). */
@@ -768,6 +754,17 @@ public final class HiveSelection {
     }
 
     /** A little puff where the units are headed, so the command is visibly received. */
+    /** Red particles over a block: a planting spot was taken off it. */
+    private static void redPuffAbove(BlockPos pos) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Vec3 target = Vec3.atBottomCenterOf(pos.above());
+        net.minecraft.core.particles.DustParticleOptions red = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.1F, 0.1F), 1.2F);
+        for (int i = 0; i < 12; i++) {
+            double angle = i * (Math.PI / 6.0D);
+            minecraft.level.addParticle(red, target.x + Math.cos(angle) * 0.4D, target.y + 0.1D + (i % 3) * 0.1D, target.z + Math.sin(angle) * 0.4D, 0.0D, 0.02D, 0.0D);
+        }
+    }
+
     private static void puffAbove(BlockPos pos) {
         Minecraft minecraft = Minecraft.getInstance();
         Vec3 target = Vec3.atBottomCenterOf(pos.above());

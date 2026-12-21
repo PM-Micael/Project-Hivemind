@@ -21,11 +21,12 @@ public record SyncConstructionsPayload(List<Info> constructions) implements Cust
     public static final int MAX_ENTRIES = 16;
 
     /**
+     * @param guardIds the entity ids of the soldiers guarding it that are loaded
      * @param workerIds the entity ids of the workers on it that are loaded (for the Constructions tab, where workers are dragged on and off)
      * @param packed the kind (the ordinal of Construction.Kind), the state (of Construction.State), how many workers are on it, the fewest it can
      *               be worked on with and the most it can have
      */
-    public record Info(String dimension, BlockPos pos, int packed, CompoundTag config, List<Integer> workerIds) {
+    public record Info(String dimension, BlockPos pos, int packed, CompoundTag config, List<Integer> workerIds, List<Integer> guardIds) {
         /** The kind of a construction portal that has not been configured yet (the others are the ordinals of Construction.Kind). */
         public static final int SITE = 3;
 
@@ -35,6 +36,7 @@ public record SyncConstructionsPayload(List<Info> constructions) implements Cust
                 ByteBufCodecs.VAR_INT, Info::packed,
                 ByteBufCodecs.COMPOUND_TAG, Info::config,
                 ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(16)), Info::workerIds,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(64)), Info::guardIds,
                 Info::new);
 
         public static int pack(int kind, int state, int workers, int min, int max) {

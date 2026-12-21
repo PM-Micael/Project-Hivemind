@@ -210,6 +210,7 @@ public class HiveWorker extends Skeleton implements HiveUnit {
 
     /** Tell the owner, in chat, that a construction cannot go on because the hive has none of this block (at most every 15 seconds for each). */
     private void notifyMissingBlock(HiveHeart heart, net.minecraft.world.item.Item item) {
+        com.projecthivemind.HiveConstructions.reportLacking(heart, this.getUUID(), net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString());
         if (heart.getServer() == null || heart.ownerId() == null) {
             return;
         }
@@ -302,9 +303,24 @@ public class HiveWorker extends Skeleton implements HiveUnit {
      * from the hive's stock; otherwise the worker walks to the deck beside it (and, if the walk is not getting there, is carried the last
      * of the way). Out of material it waits. The job ends when nothing is missing.
      */
+    /** When (worker tick) a tunnel worker next looks for ore to collect. */
+    private int nextOreScan;
+
     private void tickBridge(HiveHeart heart) {
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) this.level();
         nextBridgeScan = this.tickCount + 5;
+        // A tunnel set to collect the ore its workers can see: the nearest is dug first, and the tunnel goes on after.
+        if (bridge != null && bridge.isTunnel() && this.tickCount >= nextOreScan) {
+            com.projecthivemind.build.Construction own = heart.constructions().of(this.getUUID());
+            nextOreScan = this.tickCount + 40;
+            if (own != null && own.oreRadius() > 0) {
+                UnitAction ore = WorkerAutoJobs.findTunnelOre(this, heart, bridge, own.oreRadius());
+                if (ore != null) {
+                    setAction(ore);
+                    return;
+                }
+            }
+        }
         if (flintUntil != 0 && this.tickCount >= flintUntil) {
             putAwayFlint();
         }
@@ -527,6 +543,11 @@ public class HiveWorker extends Skeleton implements HiveUnit {
     @Nullable
     private com.projecthivemind.build.StairDig staircase;
     private int nextStairScan;
+    /** Where the player sent this worker, when it could not walk there and is digging its way toward it (a worker with "dig toward" on); null otherwise. */
+    @Nullable
+    private net.minecraft.core.BlockPos digDestination;
+    private int digSteps;
+    private int nextDestScan;
 
     public void setStaircase(@Nullable com.projecthivemind.build.StairDig staircase) {
         this.staircase = staircase;
@@ -546,11 +567,6 @@ public class HiveWorker extends Skeleton implements HiveUnit {
     }
 
     /** True while this worker has work on a construction: a bridge, a staircase, or a tower or shaft. That outranks staying inside the border. */
-    /** True while this worker is on its way to put down a construction portal (that may be outside the border). */
-    public boolean placingSite() {
-        return action != null && action.kind() == UnitAction.Kind.CONSTRUCTION_SITE;
-    }
-
     public boolean onConstruction() {
         return bridge != null || staircase != null || hasConstructionTower();
     }
@@ -640,7 +656,7 @@ public class HiveWorker extends Skeleton implements HiveUnit {
 
         // Above everything else: a unit told to stay inside the hive border does.
         // (Not while the worker is on a construction: that comes first, even if it is outside the border.)
-        this.goalSelector.addGoal(0, new StayInsideGoal(this, () -> behavior.stayInside() && !inTeam() && !onConstruction() && !placingSite()));
+        this.goalSelector.addGoal(0, new StayInsideGoal(this, () -> behavior.stayInside() && !inTeam() && !onConstruction()));
         // The last thing a unit does: when idle and set to, walk about inside the border.
         this.goalSelector.addGoal(5, new WanderInsideGoal(this, () -> behavior.wander()));
         // After that, when idle inside the border and not wandering: stand in the Heart.
@@ -649,7 +665,6 @@ public class HiveWorker extends Skeleton implements HiveUnit {
         this.goalSelector.addGoal(0, new TeamFollowGoal(this));
         // The highest priority a worker has: run from hostile mobs, when set to.
         this.goalSelector.addGoal(0, new WorkerFleeGoal(this));
-        this.goalSelector.addGoal(1, new WorkerSiteGoal(this));
         this.goalSelector.addGoal(2, new WorkerDigGoal(this));
         this.goalSelector.addGoal(2, new InteractBlockGoal(this));
         this.goalSelector.addGoal(2, new WorkerTorchGoal(this));
@@ -739,6 +754,9 @@ public class HiveWorker extends Skeleton implements HiveUnit {
             }
             if (action != null && action.kind() == UnitAction.Kind.WALK && this.getNavigation().isDone() && !walkProgress.keepWalking(this, action)) {
                 action = null;
+            }
+            if (action == null && digDestination != null && heart != null && this.tickCount >= nextDestScan) {
+                continueDigToward(heart);
             }
             resumeJobIfFree(heart);
             // A staircase being dug is carried on, one block at a time, whenever the worker is free; it comes before its own work.
@@ -954,8 +972,43 @@ public class HiveWorker extends Skeleton implements HiveUnit {
         return action;
     }
 
+    /** Sent to a spot it cannot walk to: dig toward it, through the natural ground in the way, a block at a time, until it can walk the rest (or is there). */
+    public void digToward(net.minecraft.core.BlockPos destination) {
+        digDestination = destination;
+        digSteps = 0;
+        nextDestScan = 0;
+    }
+
+    private void continueDigToward(HiveHeart heart) {
+        nextDestScan = this.tickCount + 10;
+        net.minecraft.core.BlockPos destination = digDestination;
+        net.minecraft.core.BlockPos stand = destination.above();
+        if (this.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(stand)) <= 2.0D || ++digSteps > 300 || !(this.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            digDestination = null;
+            return;
+        }
+        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().createPath(stand, 1);
+        if (path != null && path.canReach()) {
+            digDestination = null;
+            this.getNavigation().moveTo(path, 1.0D);
+            this.action = new UnitAction(UnitAction.Kind.WALK, destination);
+            return;
+        }
+        net.minecraft.core.BlockPos obstacle = WorkerAutoJobs.digObstacle(this, level, heart, stand);
+        if (obstacle == null) {
+            // Nothing natural left in the way to dig: it stops here.
+            digDestination = null;
+            return;
+        }
+        this.action = new UnitAction(UnitAction.Kind.DIG, obstacle);
+    }
+
     @Override
     public void setAction(@Nullable UnitAction next) {
+        // Any other order cancels the way being dug.
+        if (next != null) {
+            digDestination = null;
+        }
         // A job ending, or being cancelled, ends the job. Giving the unit another order does not: it is set aside, and
         // comes back when the unit is released. Giving it a new job replaces the old one.
         if (next == null && action != null && action.equals(job)) {

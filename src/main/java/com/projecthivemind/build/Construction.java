@@ -59,7 +59,21 @@ public final class Construction {
     /** The block picked for the tower's Custom material (its registry name), or empty. */
     private String towerCustom = "";
     private final Set<UUID> workers = new LinkedHashSet<>();
+    /** The soldiers set to guard this construction: they do not build, only keep hostile mobs off the workers. There is no limit to them. */
+    private final Set<UUID> guards = new LinkedHashSet<>();
     private boolean done;
+    /** For a tunnel: how far (in blocks) from it the workers go out of their way to collect ore they can see; 0 for not at all. */
+    public static final int MAX_ORE_RADIUS = 24;
+    private int oreRadius;
+
+    public int oreRadius() {
+        return oreRadius;
+    }
+
+    public void setOreRadius(int blocks) {
+        this.oreRadius = Math.max(0, Math.min(MAX_ORE_RADIUS, blocks));
+    }
+
     /** A tunnel that goes on being dug (a new stretch is added whenever the last is done) until it is finished or cancelled. */
     private boolean endless;
     /** The ground columns this construction uses, with a margin round them (see {@link #footprint}); worked out when first asked for. */
@@ -178,6 +192,29 @@ public final class Construction {
         return workers;
     }
 
+    /** What a worker on this lacks (an item's registry name, or "tool:" and a block's, for the tool that can mine it), and until when (game time). */
+    private String lackingKey = "";
+    private long lackingUntil;
+
+    /** A worker on this cannot go on without this: it counts for a few seconds, so it must be said again while it lasts. */
+    public void reportLacking(String key, long gameTime) {
+        lackingKey = key;
+        lackingUntil = gameTime + 100L;
+    }
+
+    /** What the workers lack right now (see {@link #reportLacking}), or empty. */
+    public String lacking(long gameTime) {
+        return gameTime < lackingUntil ? lackingKey : "";
+    }
+
+    public Set<UUID> guards() {
+        return guards;
+    }
+
+    public List<UUID> guardList() {
+        return new ArrayList<>(guards);
+    }
+
     public boolean hasWorker(UUID worker) {
         return workers.contains(worker);
     }
@@ -248,6 +285,7 @@ public final class Construction {
                     tag.putInt("Length", bridge.tunnelLength());
                     tag.putInt("Direction", bridge.tunnelDirection().get2DDataValue());
                     tag.putBoolean("Endless", endless);
+                    tag.putInt("OreRadius", oreRadius);
                 }
                 tag.put("Start", NbtUtils.writeBlockPos(bridge.start()));
                 tag.put("Dest", NbtUtils.writeBlockPos(bridge.dest()));
@@ -303,6 +341,7 @@ public final class Construction {
                     Direction way = Direction.from2DDataValue(tag.getInt("Direction") & 3);
                     bridge = BridgeJob.tunnel(bridge.start(), way, length, deck, size);
                     endless = tag.getBoolean("Endless");
+                    setOreRadius(tag.getInt("OreRadius"));
                     footprint = null;
                     done = false;
                     break;
@@ -362,9 +401,13 @@ public final class Construction {
         tag.putInt("Kind", kind.ordinal());
         tag.putBoolean("Done", done);
         tag.putBoolean("Endless", endless);
+        tag.putInt("OreRadius", oreRadius);
         ListTag list = new ListTag();
         workers.forEach(id -> list.add(NbtUtils.createUUID(id)));
         tag.put("Workers", list);
+        ListTag guardList = new ListTag();
+        guards.forEach(id -> guardList.add(NbtUtils.createUUID(id)));
+        tag.put("Guards", guardList);
         switch (kind) {
             case BRIDGE -> tag.put("Bridge", bridge.save());
             case STAIRCASE -> tag.put("Stairs", stairs.save());
@@ -412,8 +455,12 @@ public final class Construction {
         }
         construction.done = tag.getBoolean("Done");
         construction.endless = tag.getBoolean("Endless");
+        construction.setOreRadius(tag.getInt("OreRadius"));
         for (Tag entry : tag.getList("Workers", Tag.TAG_INT_ARRAY)) {
             construction.workers.add(NbtUtils.loadUUID(entry));
+        }
+        for (Tag entry : tag.getList("Guards", Tag.TAG_INT_ARRAY)) {
+            construction.guards.add(NbtUtils.loadUUID(entry));
         }
         return construction;
     }

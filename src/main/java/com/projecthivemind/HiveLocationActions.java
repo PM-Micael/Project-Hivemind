@@ -73,19 +73,34 @@ public final class HiveLocationActions {
                 || index < 0 || index >= heart.locations().list().size()) {
             return;
         }
-        heart.locations().list().remove(index);
+        BlockPos removed = heart.locations().list().remove(index).pos();
+        // Scouts that were on their way there stop.
+        for (java.util.UUID id : HivemindManager.get(player).units().getOrDefault(UnitKind.SCOUT, List.of())) {
+            if (HivemindManager.findUnit(player, id) instanceof HiveScout scout && scout.isAlive() && scout.job() != null
+                    && scout.job().kind() == UnitAction.Kind.TRAVEL && removed.equals(scout.job().pos())) {
+                scout.cancelJob();
+            }
+        }
         sync(player, heart);
+        HivemindManager.sendUnits(player);
     }
 
     /** The player chose a scout for a location: it is put on the travel job, replacing any job it had. */
     public static void sendScout(ServerPlayer player, int index, int scoutId) {
         HiveHeart heart = HivemindManager.findHeart(player);
-        if (heart == null || HivemindManager.get(player).stage() != HivemindStage.HIVE
-                || index < 0 || index >= heart.locations().list().size()) {
+        if (heart == null || HivemindManager.get(player).stage() != HivemindStage.HIVE || index >= heart.locations().list().size()) {
             return;
         }
         if (!(HivemindManager.findById(player, scoutId) instanceof HiveScout scout) || !scout.isAlive()
                 || !player.getUUID().equals(scout.ownerId())) {
+            return;
+        }
+        if (index < 0) {
+            // The switch was turned off: the scout stops travelling.
+            if (scout.job() != null && scout.job().kind() == UnitAction.Kind.TRAVEL) {
+                scout.cancelJob();
+                HivemindManager.sendUnits(player);
+            }
             return;
         }
         BlockPos target = heart.locations().list().get(index).pos();

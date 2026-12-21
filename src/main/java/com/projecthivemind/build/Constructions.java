@@ -108,6 +108,24 @@ public final class Constructions {
         list.remove(construction);
     }
 
+    /** The construction this soldier guards, if any (a guard is on at most one). */
+    @Nullable
+    public Construction guardOf(UUID soldier) {
+        for (Construction construction : list) {
+            if (construction.guards().contains(soldier)) {
+                return construction;
+            }
+        }
+        return null;
+    }
+
+    /** Take this soldier off whatever construction it guards. */
+    public void unassignGuard(UUID soldier) {
+        for (Construction construction : list) {
+            construction.guards().remove(soldier);
+        }
+    }
+
     /** Take this worker off whatever construction it is on. */
     public void unassign(UUID worker) {
         for (Construction construction : list) {

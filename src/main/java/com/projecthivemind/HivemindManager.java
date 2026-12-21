@@ -461,6 +461,10 @@ public final class HivemindManager {
                 && player.getUUID().equals(unit.ownerId())) {
             unit.cancelJob();
             HiveHeart heart = findHeart(player);
+            if (heart != null && mob instanceof HiveSoldier) {
+                // A soldier on a construction as a guard is taken off it.
+                heart.constructions().unassignGuard(mob.getUUID());
+            }
             if (heart != null) {
                 HiveActions.syncActions(player, heart);
             }
@@ -530,6 +534,10 @@ public final class HivemindManager {
         if (mob instanceof HiveFeeder feeder) {
             // A feeder has one thing of the kind: the item it puts in composters, carried where a collector's sapling goes.
             return new SyncUnitsPayload.Task("", List.of(), itemName(feeder.compostItem()), List.of());
+        }
+        if (mob instanceof HiveScout scout && scout.job() != null && scout.job().kind() == UnitAction.Kind.TRAVEL && scout.job().pos() != null) {
+            // A scout sent to a location: the spot it is travelling to, carried where a collector's spots go (the Locations part tells which place it is).
+            return new SyncUnitsPayload.Task("", List.of(scout.job().pos()), "", List.of());
         }
         return SyncUnitsPayload.Task.NONE;
     }
@@ -693,7 +701,29 @@ public final class HivemindManager {
                 }
             }
         }
-        PacketDistributor.sendToPlayer(owner, new SyncUnitsPayload(entries));
+        // The slots of units that died: a number below the highest one the hive has used, that no living unit has. They stay where they were.
+        List<Integer> dead = new ArrayList<>();
+        HiveHeart numberHeart = findHeart(owner);
+        if (numberHeart != null) {
+            for (UnitKind kind : UnitKind.values()) {
+                java.util.Set<Integer> alive = new java.util.HashSet<>();
+                int highest = -1;
+                for (UUID id : get(owner).units().getOrDefault(kind, List.of())) {
+                    int number = slotNumber(owner, kind, id);
+                    alive.add(number);
+                    highest = Math.max(highest, number);
+                }
+                for (int index : numberHeart.slotConfigs().indices(kind)) {
+                    highest = Math.max(highest, index);
+                }
+                for (int number = 0; number <= highest && dead.size() < 256; number++) {
+                    if (!alive.contains(number)) {
+                        dead.add(SyncUnitsPayload.deadCode(kind.ordinal(), number + 1));
+                    }
+                }
+            }
+        }
+        PacketDistributor.sendToPlayer(owner, new SyncUnitsPayload(entries, dead));
         HiveHeart teamHeart = findHeart(owner);
         if (teamHeart != null) {
             List<Integer> radii = new ArrayList<>();
@@ -846,7 +876,7 @@ public final class HivemindManager {
     }
 
     @Nullable
-    private static Mob findUnit(ServerPlayer owner, UUID id) {
+    public static Mob findUnit(ServerPlayer owner, UUID id) {
         for (ServerLevel level : owner.server.getAllLevels()) {
             if (level.getEntity(id) instanceof Mob unit && unit.isAlive()) {
                 return unit;
@@ -874,7 +904,7 @@ public final class HivemindManager {
             }
             case WORKER -> {
                 com.projecthivemind.WorkerBehavior worker = new com.projecthivemind.WorkerBehavior(false, 8, false, 8, false, true, false, true, false, false, false, true, false, 16, true);
-                return new SlotConfigs.Config(worker.flags(), worker.radii(), itemName(net.minecraft.world.item.Items.DIRT), "");
+                return new SlotConfigs.Config(worker.flags(), worker.radii(), itemName(ModBlocks.CREEP_BLOCK_ITEM.get()), "");
             }
             case SOLDIER -> {
                 com.projecthivemind.SoldierBehavior soldier = new com.projecthivemind.SoldierBehavior(false, true, true, false, true, false);

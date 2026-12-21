@@ -1042,7 +1042,11 @@ public class HiveHeart extends Mob {
         if (this.tickCount % 1200 == 0 && com.projecthivemind.EvolveTask.EXPERIENCE_BOTTLE.doneIn(evolveMask)) {
             giveBottleExperience();
         }
-        if (this.tickCount % 6000 == 0 && com.projecthivemind.EvolveTask.COPPER.doneIn(evolveMask)) {
+        if (this.tickCount % 10 == 0) {
+            moveCreepToSlot();
+        }
+        // By the game clock, not by how long this Heart has been loaded: it would never come round in short sessions.
+        if (this.level().getGameTime() % 6000 == 0 && com.projecthivemind.EvolveTask.COPPER.doneIn(evolveMask)) {
             // Absorption hearts: 5 points (2.5 hearts) each time, building up to 20 (10 hearts).
             this.setAbsorptionAmount(Math.min(20.0F, this.getAbsorptionAmount() + 5.0F));
         }
@@ -1103,6 +1107,7 @@ public class HiveHeart extends Mob {
         HeartAura.tick(this);
         HiveMusic.tick(this);
         com.projecthivemind.HiveConstructions.tick(this);
+        com.projecthivemind.Dehydrators.tick(this);
         HivePortals.tick(this);
         if (this.tickCount % QUEST_INTERVAL_TICKS == 0) {
             HivemindManager.tickQuests(this);
@@ -1116,7 +1121,9 @@ public class HiveHeart extends Mob {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, HiveLevels.get(1).maxHealth())
                 .add(Attributes.MOVEMENT_SPEED, 0.0D)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D)
+                // Absorption can only be held up to this attribute (0 by default, which made every absorption heart vanish at once): the copper reward builds up to 20.
+                .add(Attributes.MAX_ABSORPTION, 20.0D);
     }
 
     @Nullable
@@ -1240,6 +1247,12 @@ public class HiveHeart extends Mob {
         return constructions;
     }
 
+    private final com.projecthivemind.build.DehydratorSites dehydratorSites = new com.projecthivemind.build.DehydratorSites();
+
+    public com.projecthivemind.build.DehydratorSites dehydratorSites() {
+        return dehydratorSites;
+    }
+
 
     public int ageTicks() {
         return ageTicks;
@@ -1274,6 +1287,21 @@ public class HiveHeart extends Mob {
     public SimpleContainer foodSlot() {
         return foodSlot;
     }
+
+    /** Creep blocks that get into the storage (from a player, a collector, a hopper) are moved on into the creep block slot, which holds far more than a stack. */
+    private void moveCreepToSlot() {
+        net.minecraft.world.item.Item creep = com.projecthivemind.ModBlocks.CREEP_BLOCK_ITEM.get();
+        for (int i = 0; i < storage.getContainerSize(); i++) {
+            ItemStack stack = storage.getItem(i);
+            if (stack.is(creep)) {
+                ItemStack left = pooSlot.addItem(stack.copy());
+                if (left.getCount() != stack.getCount()) {
+                    storage.setItem(i, left);
+                }
+            }
+        }
+    }
+
 
     public SimpleContainer pooSlot() {
         return pooSlot;
@@ -1517,7 +1545,7 @@ public class HiveHeart extends Mob {
         }
         if (!empty) {
             if (state.getDestroySpeed(level, pos) < 0.0F || level.getBlockEntity(pos) != null || !state.isCollisionShapeFullBlock(level, pos)
-                    || state.is(com.projecthivemind.ModBlocks.HIVE_PORTAL.get()) || state.is(com.projecthivemind.ModBlocks.CONSTRUCTION.get())) {
+                    || state.is(com.projecthivemind.ModBlocks.HIVE_PORTAL.get())) {
                 return;
             }
         }
@@ -1543,7 +1571,7 @@ public class HiveHeart extends Mob {
                     }
                     net.minecraft.world.level.block.state.BlockState state = serverLevel.getBlockState(pos);
                     if (state.isAir() || state.getDestroySpeed(serverLevel, pos) < 0.0F && state.getFluidState().isEmpty()
-                            || state.is(com.projecthivemind.ModBlocks.HIVE_PORTAL.get()) || state.is(com.projecthivemind.ModBlocks.CONSTRUCTION.get())) {
+                            || state.is(com.projecthivemind.ModBlocks.HIVE_PORTAL.get())) {
                         continue;
                     }
                     if (state.getFluidState().isEmpty()) {
@@ -1792,6 +1820,7 @@ public class HiveHeart extends Mob {
         tag.put("Constructions", constructions.save());
         tag.put("KeptSites", constructions.saveKept());
         tag.put("ConstructionSites", constructions.saveSites());
+        tag.put("DehydratorSites", dehydratorSites.save());
         tag.put(SCOUT_HAND_TAG, ContainerHelper.saveAllItems(new CompoundTag(), scoutHand.getItems(), registryAccess()));
         tag.put(JUKEBOX_TAG, ContainerHelper.saveAllItems(new CompoundTag(), jukeboxSlot.getItems(), registryAccess()));
         tag.put(FOOD_SLOT_TAG, ContainerHelper.saveAllItems(new CompoundTag(), foodSlot.getItems(), registryAccess()));
@@ -1882,6 +1911,7 @@ public class HiveHeart extends Mob {
         constructions.load(tag.getList("Constructions", Tag.TAG_COMPOUND));
         constructions.loadKept(tag.getList("KeptSites", Tag.TAG_COMPOUND));
         constructions.loadSites(tag.getList("ConstructionSites", Tag.TAG_COMPOUND));
+        dehydratorSites.load(tag.getList("DehydratorSites", Tag.TAG_COMPOUND));
         trash.clearContent();
         if (tag.contains(TRASH_TAG)) {
             trash.load(tag.getCompound(TRASH_TAG), registryAccess());

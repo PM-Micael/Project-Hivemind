@@ -31,9 +31,9 @@ public final class ClientConfig {
 
     /** Whether the reward of an evolution task is shown before the task is done. */
     public static final ModConfigSpec.BooleanValue SHOW_EVOLUTION_REWARDS = BUILDER
-            .comment("Show what an evolution task will give before it has been researched. Off keeps the rewards a surprise.")
+            .comment("Show what an evolution task will give before it has been researched. Turn off to keep the rewards a surprise.")
             .translation("projecthivemind.configuration.showEvolutionRewards")
-            .define("showEvolutionRewards", false);
+            .define("showEvolutionRewards", true);
 
     /** Whether the hive inventory is shown small: the storage in three rows and the crafting grid, for playing with a recipe viewer like JEI. */
     public static final ModConfigSpec.BooleanValue COMPACT_INVENTORY = BUILDER

@@ -15,8 +15,22 @@ public final class ClientUnits {
     private ClientUnits() {
     }
 
-    public static void update(List<SyncUnitsPayload.Entry> entries) {
+    private static List<Integer> dead = List.of();
+
+    public static void update(List<SyncUnitsPayload.Entry> entries, List<Integer> deadSlots) {
         units = List.copyOf(entries);
+        dead = List.copyOf(deadSlots);
+    }
+
+    /** The numbers (from 1) of the units of this kind that died and have not been replaced, lowest first. */
+    public static List<Integer> deadNumbers(UnitKind kind) {
+        List<Integer> numbers = new ArrayList<>();
+        for (int code : dead) {
+            if (code / 1000 == kind.ordinal()) {
+                numbers.add(code % 1000);
+            }
+        }
+        return numbers;
     }
 
     /** The entity ids of the units of one kind, in the order the server listed them. */
@@ -54,5 +68,6 @@ public final class ClientUnits {
 
     public static void reset() {
         units = List.of();
+        dead = List.of();
     }
 }

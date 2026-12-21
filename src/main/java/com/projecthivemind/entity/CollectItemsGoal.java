@@ -55,6 +55,40 @@ public class CollectItemsGoal extends Goal {
     /** Items the collector gave up on, by entity id, and the tick each stops being ignored. Not saved. */
     private final Map<Integer, Integer> ignored = new HashMap<>();
 
+    /**
+     * The dropped items collectors are on their way to, by the item's id: which collector has it (its id), and the game time its claim runs out. Only one collector
+     * goes for an item, and the claim is renewed every tick it keeps walking, so it lapses by itself if that collector dies, is stopped or gives up.
+     */
+    private static final Map<java.util.UUID, long[]> CLAIMS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int CLAIM_TICKS = 30;
+    private static final java.util.Map<java.util.UUID, java.util.UUID> CLAIMERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** True if another collector is already on its way to this item. */
+    private boolean claimedByOther(ItemEntity item) {
+        long[] until = CLAIMS.get(item.getUUID());
+        if (until == null) {
+            return false;
+        }
+        if (until[0] <= collector.level().getGameTime()) {
+            CLAIMS.remove(item.getUUID());
+            CLAIMERS.remove(item.getUUID());
+            return false;
+        }
+        return !collector.getUUID().equals(CLAIMERS.get(item.getUUID()));
+    }
+
+    private void claim(ItemEntity item) {
+        CLAIMS.put(item.getUUID(), new long[] {collector.level().getGameTime() + CLAIM_TICKS});
+        CLAIMERS.put(item.getUUID(), collector.getUUID());
+    }
+
+    private void release(@Nullable ItemEntity item) {
+        if (item != null && collector.getUUID().equals(CLAIMERS.get(item.getUUID()))) {
+            CLAIMS.remove(item.getUUID());
+            CLAIMERS.remove(item.getUUID());
+        }
+    }
+
     public CollectItemsGoal(HiveCollector collector) {
         this.collector = collector;
         this.setFlags(EnumSet.of(Flag.MOVE));
@@ -80,6 +114,10 @@ public class CollectItemsGoal extends Goal {
         }
         nextSearchTick = collector.tickCount + SEARCH_INTERVAL;
         target = findItem(heart);
+        if (target != null) {
+            // Claimed at once, so a collector that looks a moment later goes for another item.
+            claim(target);
+        }
         return target != null;
     }
 
@@ -119,6 +157,7 @@ public class CollectItemsGoal extends Goal {
         if (!collector.carried().isEmpty()) {
             deliverTo(heart);
         } else if (target != null) {
+            claim(target);
             fetch(heart, target);
         }
     }
@@ -126,6 +165,7 @@ public class CollectItemsGoal extends Goal {
     @Override
     public void stop() {
         collector.getNavigation().stop();
+        release(target);
         target = null;
         repathCooldown = 0;
     }
@@ -160,6 +200,7 @@ public class CollectItemsGoal extends Goal {
         } else if (target != null) {
             ignore(target);
         }
+        release(target);
         target = null;
     }
 
@@ -179,6 +220,7 @@ public class CollectItemsGoal extends Goal {
                 collector.setCarried(stack.copy());
                 item.discard();
             }
+            release(item);
             target = null;
         } else if (repathCooldown == 0) {
             collector.getNavigation().moveTo(item, SPEED);
@@ -206,7 +248,7 @@ public class CollectItemsGoal extends Goal {
         ignored.values().removeIf(until -> until <= collector.tickCount);
         List<ItemEntity> items = collector.level().getEntitiesOfClass(ItemEntity.class,
                 HiveArea.areaBox((ServerLevel) collector.level(), heart),
-                item -> item.isAlive() && !item.getItem().isEmpty() && !isIgnored(item)
+                item -> item.isAlive() && !item.getItem().isEmpty() && !isIgnored(item) && !claimedByOther(item)
                         && heart.getStorage().canAddItem(item.getItem()));
         return items.stream()
                 .sorted(Comparator.comparingDouble(collector::distanceToSqr))

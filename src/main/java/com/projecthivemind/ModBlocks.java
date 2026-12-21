@@ -1,6 +1,5 @@
 package com.projecthivemind;
 
-import com.projecthivemind.block.ConstructionBlock;
 import com.projecthivemind.block.HivePortalBlock;
 
 import net.minecraft.world.level.block.Block;
@@ -21,14 +20,6 @@ public final class ModBlocks {
                     .sound(SoundType.SCULK_CATALYST)
                     .lightLevel(state -> 10)));
 
-    /** The block that marks a construction (see ConstructionBlock). Placed by the hive, no item, drops nothing. */
-    public static final DeferredBlock<Block> CONSTRUCTION = BLOCKS.register("construction",
-            () -> new ConstructionBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_ORANGE)
-                    .strength(2.0F)
-                    .sound(SoundType.SCAFFOLDING)
-                    .noOcclusion()));
-
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ProjectHivemind.MODID);
 
     /** Blast resistance of the creep blocks: as high as bedrock's, so explosions (creepers, TNT, and the rest) never destroy them. */
@@ -47,7 +38,8 @@ public final class ModBlocks {
 
     /** The blocks the creep turns: dirt and the grassy kinds of it, nothing else (not stone). */
     public static boolean isInfectable(net.minecraft.world.level.block.state.BlockState state) {
-        return state.is(net.minecraft.tags.BlockTags.DIRT);
+        // The creep block is itself in the dirt tag (so that plants can grow on it): it is not something to turn again.
+        return state.is(net.minecraft.tags.BlockTags.DIRT) && !state.is(CREEP_BLOCK.get());
     }
 
     /** The creep block that a block turns into: there is only the one. */

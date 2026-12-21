@@ -113,6 +113,24 @@ public class HiveCollector extends Silverfish implements HiveUnit {
         return this.level().isClientSide ? ClientSelection.outlineColor(this.getId()) : super.getTeamColor();
     }
 
+    /** The dehydrator this collector is channelling, and until when (game time): the hive says it again every second while the assignment stands. Not saved. */
+    @javax.annotation.Nullable
+    private BlockPos channelPost;
+    private long channelUntil;
+
+    public void channel(BlockPos post) {
+        this.channelPost = post;
+        this.channelUntil = this.level().getGameTime() + 60L;
+    }
+
+    @javax.annotation.Nullable
+    public BlockPos channelPost() {
+        if (channelPost != null && this.level().getGameTime() > channelUntil) {
+            channelPost = null;
+        }
+        return channelPost;
+    }
+
     public static AttributeSupplier.Builder createCollectorAttributes() {
         return Silverfish.createAttributes().add(Attributes.MOVEMENT_SPEED, 0.3D);
     }
@@ -121,6 +139,8 @@ public class HiveCollector extends Silverfish implements HiveUnit {
     protected void registerGoals() {
         // Deliberately not calling super: silverfish goals hide in stone, wake friends and attack players.
         this.goalSelector.addGoal(0, new FloatGoal(this));
+        // Assigned to a dehydrator: it stands by it and channels it, over everything else.
+        this.goalSelector.addGoal(-1, new CollectorChannelGoal(this));
         this.goalSelector.addGoal(1, new LeavePortalGoal(this));
 
         this.goalSelector.addGoal(2, new CollectItemsGoal(this));

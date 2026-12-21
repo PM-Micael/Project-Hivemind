@@ -76,6 +76,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     private final int cartographyEnd;
     private final int anvilStart;
     private final int anvilEnd;
+    private final int smithingStart;
+    private final int smithingEnd;
     private final Slot trashSlot;
     /** Where the scouts' armor slots and the window onto the storage beside them are among the slots (set as they are added). */
     private int scoutArmorStart;
@@ -102,6 +104,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     public static final int GROUP_CARTOGRAPHY = 128;
     /** The anvil (once one has been consumed): the item, what it is combined with, and the result. */
     public static final int GROUP_ANVIL = 256;
+    /** The smithing table (once one has been consumed): the template, the item, the material, and the result. */
+    public static final int GROUP_SMITHING = 8192;
     /** The trash (always there): a station of its own. */
     public static final int GROUP_TRASH = 512;
     /** The armor every scout wears (leather only): shown on the scouts' page of the Units tab. */
@@ -145,7 +149,7 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     public static final int SCOUT_HOTBAR_X = SCOUT_INV_X;
     public static final int SCOUT_HOTBAR_Y = SCOUT_INV_Y + 3 * 18 + 16;
     /** The groups of slots that are workstations, in the screen's scrolling list: their slots are moved about, and hidden when out of view. */
-    public static final int STATION_GROUPS = GROUP_CRAFT | GROUP_FURNACE | GROUP_BREWING | GROUP_ENCHANT | GROUP_JUKEBOX | GROUP_CARTOGRAPHY | GROUP_ANVIL | GROUP_TRASH;
+    public static final int STATION_GROUPS = GROUP_CRAFT | GROUP_FURNACE | GROUP_BREWING | GROUP_ENCHANT | GROUP_JUKEBOX | GROUP_CARTOGRAPHY | GROUP_ANVIL | GROUP_SMITHING | GROUP_TRASH;
     /** The trash may hold a stack of anything stackable this many times as large as usual: a whole storage stack, and more. */
     private static final int TRASH_STACK_MULTIPLIER = 1000;
 
@@ -325,6 +329,17 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         }
     };
     private final SimpleContainer anvilResult = new SimpleContainer(1);
+    /** The smithing table's inputs (template, item, material) and result, and the game's own smithing table working it out (server side only). */
+    private final SimpleContainer smithingSlots = new SimpleContainer(3) {
+        @Override
+        public void setChanged() {
+            super.setChanged();
+            HiveMenu.this.slotsChanged(this);
+        }
+    };
+    private final SimpleContainer smithingResult = new SimpleContainer(1);
+    @Nullable
+    private SmithingEngine smithingEngine;
     private final DataSlot anvilCost = DataSlot.standalone();
     /** What the player was last told about the enchantments (server side), so that it is sent again only when it changes. */
     private String lastEnchantSignature;
@@ -384,6 +399,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         this.cartographyEnd = cartographyStart + 3;
         this.anvilStart = cartographyEnd;
         this.anvilEnd = anvilStart + 3;
+        this.smithingStart = anvilEnd;
+        this.smithingEnd = smithingStart + 4;
         this.storage = storage;
         this.data = data;
         this.view = view;
@@ -441,6 +458,11 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         this.addSlot(new AnvilInputSlot(anvilSlots, 0, FURNACE_INPUT_X, FURNACE_INPUT_Y));
         this.addSlot(new AnvilInputSlot(anvilSlots, 1, FURNACE_FUEL_X, FURNACE_FUEL_Y));
         this.addSlot(new AnvilResultSlot(anvilResult, 0, FURNACE_OUTPUT_X, FURNACE_OUTPUT_Y));
+        // The smithing table: the template, the item, the material (in a column), and the result.
+        this.addSlot(new SmithingInputSlot(smithingSlots, 0, FURNACE_INPUT_X, FURNACE_INPUT_Y, true));
+        this.addSlot(new SmithingInputSlot(smithingSlots, 1, FURNACE_INPUT_X, FURNACE_INPUT_Y + 18, false));
+        this.addSlot(new SmithingInputSlot(smithingSlots, 2, FURNACE_INPUT_X, FURNACE_INPUT_Y + 36, false));
+        this.addSlot(new SmithingResultSlot(smithingResult, 0, FURNACE_OUTPUT_X, FURNACE_OUTPUT_Y));
         // The trash: its own station. What is put in it stays until another item is put over it (the two swap), as in Terraria.
         this.trashSlot = new TrashSlot(trash, 0, GRID_X, GRID_Y);
         this.addSlot(trashSlot);
@@ -788,6 +810,7 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
             case GROUP_JUKEBOX -> hasJukebox();
             case GROUP_CARTOGRAPHY -> hasCartography();
             case GROUP_ANVIL -> hasAnvil();
+            case GROUP_SMITHING -> hasSmithing();
             default -> true;
         };
     }
@@ -1296,6 +1319,11 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         return com.projecthivemind.EvolveTask.ANVIL.doneIn(evolveMask());
     }
 
+    /** True once the hive has consumed a smithing table: it can upgrade gear to netherite and apply armor trims. */
+    public boolean hasSmithing() {
+        return com.projecthivemind.EvolveTask.SMITHING_TABLE.doneIn(evolveMask());
+    }
+
     /** The levels the anvil's result costs (0 for none). */
     public int anvilCost() {
         return anvilCost.get();
@@ -1515,6 +1543,8 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
     public void slotsChanged(Container container) {
         if (container == anvilSlots) {
             updateAnvil();
+        } else if (container == smithingSlots) {
+            updateSmithing();
         } else if (container == cartographySlots) {
             updateCartography();
         } else if (container == enchantSlots) {
@@ -1595,6 +1625,51 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         int index = anvilStart + 2;
         setRemoteSlot(index, result);
         serverPlayer.connection.send(new ClientboundContainerSetSlotPacket(containerId, incrementStateId(), index, result));
+    }
+
+    /** The smithing table, worked out by the game's own: netherite upgrades and armor trims, from the template, the item and the material. */
+    private void updateSmithing() {
+        if (!(player instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+        if (smithingEngine == null) {
+            smithingEngine = new SmithingEngine(serverPlayer.getInventory());
+        }
+        smithingEngine.load(smithingSlots.getItem(0), smithingSlots.getItem(1), smithingSlots.getItem(2));
+        ItemStack result = smithingEngine.result().copy();
+        smithingResult.setItem(0, result);
+        int index = smithingStart + 3;
+        setRemoteSlot(index, result);
+        serverPlayer.connection.send(new ClientboundContainerSetSlotPacket(containerId, incrementStateId(), index, result));
+    }
+
+    private static final class SmithingEngine extends net.minecraft.world.inventory.SmithingMenu {
+        SmithingEngine(Inventory inventory) {
+            super(-1, inventory);
+        }
+
+        void load(ItemStack template, ItemStack base, ItemStack addition) {
+            inputSlots.setItem(0, template.copy());
+            inputSlots.setItem(1, base.copy());
+            inputSlots.setItem(2, addition.copy());
+            createResult();
+        }
+
+        ItemStack result() {
+            return resultSlots.getItem(0);
+        }
+
+        ItemStack input(int index) {
+            return inputSlots.getItem(index);
+        }
+
+        boolean canTake(Player taker) {
+            return mayPickup(taker, true);
+        }
+
+        void take(Player taker, ItemStack stack) {
+            onTake(taker, stack);
+        }
     }
 
     /** The game's anvil menu used as the working: this class only opens up what it needs of it. */
@@ -1683,6 +1758,9 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
         if (index == anvilStart + 2 && (stack.isEmpty() || !slot.mayPickup(player))) {
             return ItemStack.EMPTY;
         }
+        if (index == smithingStart + 3 && (stack.isEmpty() || !slot.mayPickup(player))) {
+            return ItemStack.EMPTY;
+        }
         if (index == cartographyStart + 2) {
             // A map made at the cartography table is finished as it comes out, whichever way it is taken.
             stack.getItem().onCraftedBy(stack, player.level(), player);
@@ -1721,6 +1799,7 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
                 && !(shown(jukeboxStart, jukeboxEnd) && this.moveItemStackTo(stack, jukeboxStart, jukeboxEnd, false))
                 && !(shown(cartographyStart, cartographyStart + 2) && this.moveItemStackTo(stack, cartographyStart, cartographyStart + 2, false))
                 && !(shown(anvilStart, anvilStart + 2) && this.moveItemStackTo(stack, anvilStart, anvilStart + 2, false))
+                && !(shown(smithingStart, smithingStart + 3) && this.moveItemStackTo(stack, smithingStart, smithingStart + 3, false))
                 && !(shown(foodIndex, foodIndex + 1) && this.moveItemStackTo(stack, foodIndex, foodIndex + 1, false))) {
             // From storage: gear slots first (each only takes what belongs there), then the crafting grid, then the furnace,
             // but only those the open tab is showing.
@@ -1777,6 +1856,10 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
                 giveToHive(anvilSlots.removeItemNoUpdate(i));
             }
             anvilResult.clearContent();
+            for (int i = 0; i < smithingSlots.getContainerSize(); i++) {
+                giveToHive(smithingSlots.removeItemNoUpdate(i));
+            }
+            smithingResult.clearContent();
             cartographyResult.clearContent();
             resultSlots.clearContent();
         }
@@ -2038,6 +2121,49 @@ public class HiveMenu extends AbstractContainerMenu implements SpectatorClickabl
                 // What the game's anvil left in its inputs is what is left in these.
                 anvilSlots.setItem(0, anvilEngine.input(0).copy());
                 anvilSlots.setItem(1, anvilEngine.input(1).copy());
+            }
+            super.onTake(taker, stack);
+        }
+    }
+
+    /** A smithing table input: the first takes only templates, the others any item (what works together is the smithing table's business). */
+    private class SmithingInputSlot extends HiveSlot {
+        private final boolean template;
+
+        SmithingInputSlot(Container container, int index, int x, int y, boolean template) {
+            super(container, index, x, y, GROUP_SMITHING);
+            this.template = template;
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return !template || stack.getItem() instanceof net.minecraft.world.item.SmithingTemplateItem;
+        }
+    }
+
+    /** The smithing table's result: nothing can be put in it; taking it uses up the inputs. */
+    private class SmithingResultSlot extends HiveSlot {
+        SmithingResultSlot(Container container, int index, int x, int y) {
+            super(container, index, x, y, GROUP_SMITHING);
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return false;
+        }
+
+        @Override
+        public boolean mayPickup(Player taker) {
+            return smithingEngine != null && smithingEngine.canTake(taker);
+        }
+
+        @Override
+        public void onTake(Player taker, ItemStack stack) {
+            if (smithingEngine != null) {
+                smithingEngine.take(taker, stack);
+                for (int i = 0; i < 3; i++) {
+                    smithingSlots.setItem(i, smithingEngine.input(i).copy());
+                }
             }
             super.onTake(taker, stack);
         }

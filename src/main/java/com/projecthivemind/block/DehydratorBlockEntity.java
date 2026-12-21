@@ -83,7 +83,7 @@ public class DehydratorBlockEntity extends BlockEntity {
         BlockState state = level.getBlockState(pos);
         return !state.isAir() && state.getFluidState().isEmpty() && !state.canBeReplaced() && state.getDestroySpeed(level, pos) >= 0.0F
                 && level.getBlockEntity(pos) == null && state.isCollisionShapeFullBlock(level, pos)
-                && !state.is(ModBlocks.HIVE_PORTAL.get()) && !state.is(ModBlocks.CONSTRUCTION.get())
+                && !state.is(ModBlocks.HIVE_PORTAL.get())
                 && !state.is(ModBlocks.DEHYDRATED_CREEP.get()) && !state.is(ModBlocks.DEHYDRATOR.get());
     }
 
@@ -126,6 +126,10 @@ public class DehydratorBlockEntity extends BlockEntity {
         // No hive to give the fluid to: it waits.
         HiveHeart heart = HiveHeart.dehydratorHeartAt(level, self);
         if (heart == null) {
+            return;
+        }
+        // It does nothing alone: the collector assigned to it has to be by it, channelling it.
+        if (!com.projecthivemind.Dehydrators.channelled(level, heart, heart.dehydratorSites().ensure(level.dimension(), self))) {
             return;
         }
         // Trail blocks that have been mined or replaced are forgotten.
@@ -245,6 +249,11 @@ public class DehydratorBlockEntity extends BlockEntity {
             }
         }
         return choice;
+    }
+
+    /** Taken down by the player: the dehydrated creep becomes plain creep and the dehydrator goes in a moment. */
+    public void abort(ServerLevel level) {
+        finish(level);
     }
 
     /** No source is left in reach: the dehydrated creep becomes plain creep, and the dehydrator goes in a few seconds. */

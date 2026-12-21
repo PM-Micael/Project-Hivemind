@@ -77,7 +77,7 @@ public final class ServerPayloads {
     public static void onSetMenuView(SetMenuViewPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof HiveMenu menu
                 && menu.containerId == payload.containerId()) {
-            menu.visibleGroups = payload.groups() & (HiveMenu.GROUP_STORAGE | HiveMenu.GROUP_CRAFT | HiveMenu.GROUP_FURNACE | HiveMenu.GROUP_BREWING | HiveMenu.GROUP_GEAR | HiveMenu.GROUP_ENCHANT | HiveMenu.GROUP_JUKEBOX | HiveMenu.GROUP_CARTOGRAPHY | HiveMenu.GROUP_ANVIL | HiveMenu.GROUP_TRASH | HiveMenu.GROUP_COMPACT | HiveMenu.GROUP_FLUIDS);
+            menu.visibleGroups = payload.groups() & (HiveMenu.GROUP_STORAGE | HiveMenu.GROUP_CRAFT | HiveMenu.GROUP_FURNACE | HiveMenu.GROUP_BREWING | HiveMenu.GROUP_GEAR | HiveMenu.GROUP_ENCHANT | HiveMenu.GROUP_JUKEBOX | HiveMenu.GROUP_CARTOGRAPHY | HiveMenu.GROUP_ANVIL | HiveMenu.GROUP_SMITHING | HiveMenu.GROUP_TRASH | HiveMenu.GROUP_COMPACT | HiveMenu.GROUP_FLUIDS);
             menu.setCompact((payload.groups() & HiveMenu.GROUP_COMPACT) != 0);
             menu.setFluidLayout((payload.groups() & HiveMenu.GROUP_FLUIDS) != 0);
         }
@@ -146,15 +146,21 @@ public final class ServerPayloads {
         }
     }
 
-    public static void onPlaceDehydrator(com.projecthivemind.network.PlaceDehydratorPayload payload, IPayloadContext context) {
+    public static void onDehydratorOrder(com.projecthivemind.network.DehydratorOrderPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
-            HiveActions.placeDehydrator(player, payload);
+            HiveActions.dehydratorOrder(player, payload);
         }
     }
 
     public static void onGoToPortal(com.projecthivemind.network.GoToPortalPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
             com.projecthivemind.HivePortals.goTo(player, payload.index());
+        }
+    }
+
+    public static void onGoToConstruction(com.projecthivemind.network.GoToConstructionPayload payload, IPayloadContext context) {
+        if (context.player() instanceof ServerPlayer player) {
+            com.projecthivemind.HiveConstructions.goTo(player, payload.dimension(), payload.pos());
         }
     }
 

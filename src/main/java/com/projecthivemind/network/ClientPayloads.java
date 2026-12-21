@@ -72,6 +72,10 @@ public final class ClientPayloads {
     public static void onSyncTeam(com.projecthivemind.network.SyncTeamPayload payload, IPayloadContext context) {
         com.projecthivemind.client.ClientTeams.update(payload.radii(), payload.attackRadii());
     }
+    public static void onSyncDehydrators(com.projecthivemind.network.SyncDehydratorsPayload payload, IPayloadContext context) {
+        com.projecthivemind.client.ClientDehydrators.update(payload.dehydrators());
+    }
+
     public static void onSyncConstructions(SyncConstructionsPayload payload, IPayloadContext context) {
         com.projecthivemind.client.ClientConstructions.update(payload.constructions());
     }
@@ -119,7 +123,7 @@ public final class ClientPayloads {
 
 
     public static void onSyncUnits(SyncUnitsPayload payload, IPayloadContext context) {
-        ClientUnits.update(payload.units());
+        ClientUnits.update(payload.units(), payload.dead());
     }
 
     public static void onSyncEyes(SyncEyesPayload payload, IPayloadContext context) {

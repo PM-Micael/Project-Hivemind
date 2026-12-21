@@ -17,8 +17,13 @@ import net.minecraft.nbt.CompoundTag;
  * @param ranged            fight with a bow from the hive's tool slots (and its arrows from the storage) when it has one, instead of in melee
  */
 public record SoldierBehavior(boolean allInHiveArea, boolean hostileInHiveArea, boolean stayInside, boolean wander, boolean stayAtHeart, boolean ranged) {
+    /** Staying inside the hive border is not an option for a soldier: it always does (whatever an older save or a client says). */
+    public SoldierBehavior {
+        stayInside = true;
+    }
+
     /** A hive defends itself by default: hostile mobs in its area. */
-    public static final SoldierBehavior DEFAULT = new SoldierBehavior(false, true, false, false, true, false);
+    public static final SoldierBehavior DEFAULT = new SoldierBehavior(false, true, true, false, true, false);
     // The checkboxes as bits, for sending them in one number. (The values are those the soldier's settings were saved with before.)
     private static final int ALL_IN_HIVE = 1;
     private static final int HOSTILE_IN_HIVE = 2;

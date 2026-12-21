@@ -159,6 +159,10 @@ public final class HiveActions {
             boolean pathFound = unit.getNavigation().moveTo(target.x + Math.cos(angle) * radius, target.y, target.z + Math.sin(angle) * radius, 1.0D);
             if (pathFound) {
                 ((HiveUnit) unit).setAction(new UnitAction(UnitAction.Kind.WALK, pos));
+            } else if (unit instanceof HiveWorker worker && worker.behavior().digThrough()) {
+                // It cannot walk there: a worker with "dig toward" on digs its way, through the natural ground in the way.
+                worker.setAction(null);
+                worker.digToward(pos);
             }
         }
     }
@@ -417,6 +421,8 @@ public final class HiveActions {
         com.projecthivemind.build.Construction construction = com.projecthivemind.build.Construction.ofBridge(level.dimension(), anchor, job);
         // Bit 2 of the direction: the tunnel is endless, a new stretch is dug whenever the last is done.
         construction.setEndless((request.direction() & 4) != 0);
+        // Bits 3 and up: how far the workers go for ore they can see (0 for not at all).
+        construction.setOreRadius(request.direction() >> 3);
         HiveConstructions.place(level, heart, construction);
         if (!workers.isEmpty()) {
             HiveConstructions.assign(player, heart, construction, nearest(workers, Vec3.atCenterOf(site), construction.maxWorkers()));
@@ -807,7 +813,8 @@ public final class HiveActions {
             return;
         }
         List<Mob> workers = commandable(player, player.serverLevel(), request.unitIds(), UnitKind.WORKER);
-        if (workers.isEmpty()) {
+        List<Mob> soldiers = commandable(player, player.serverLevel(), request.unitIds(), UnitKind.SOLDIER);
+        if (workers.isEmpty() && soldiers.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.projecthivemind.no_workers"), true);
             return;
         }
@@ -815,7 +822,11 @@ public final class HiveActions {
             player.displayClientMessage(Component.translatable("message.projecthivemind.construction_is_done"), true);
             return;
         }
-        HiveConstructions.assign(player, heart, construction, workers);
+        if (!workers.isEmpty()) {
+            HiveConstructions.assign(player, heart, construction, workers);
+        }
+        // Soldiers on a construction do not build: they guard it, and there is no limit to how many.
+        HiveConstructions.assignGuards(heart, construction, soldiers);
         syncActions(player, heart);
     }
 
@@ -891,8 +902,8 @@ public final class HiveActions {
     }
 
     /**
-     * A worker puts down a construction portal against this face of this block. Only a worker within 10 blocks of the spot is sent; with none, the
-     * player is told so (in red) and nothing happens.
+     * The player points at a spot for a new construction: it is added to the hive's constructions at once (it has no block in the world), to be set
+     * up from the Hive blocks page. Nothing happens, with a red message, if the spot is taken or the hive has as many as it can have.
      */
     public static void placeConstructionSite(ServerPlayer player, com.projecthivemind.network.PlaceConstructionSitePayload request) {
         if (HivemindManager.get(player).stage() != HivemindStage.HIVE) {
@@ -900,59 +911,66 @@ public final class HiveActions {
         }
         ServerLevel level = player.serverLevel();
         HiveHeart heart = HivemindManager.findHeart(player);
-        BlockPos target = request.pos().relative(request.face());
-        if (heart == null || !level.isInWorldBounds(target) || !level.isLoaded(target)) {
+        if (heart == null || !level.isInWorldBounds(request.pos()) || !level.isLoaded(request.pos())) {
             return;
         }
-        if (heart.constructions().total() >= com.projecthivemind.build.Constructions.MAX) {
-            player.displayClientMessage(Component.translatable("message.projecthivemind.construction_site_limit").withStyle(net.minecraft.ChatFormatting.RED), true);
+        String problem = HiveConstructions.placeSite(level, heart, request.pos(), request.face());
+        if (problem != null) {
+            player.displayClientMessage(Component.translatable(problem).withStyle(net.minecraft.ChatFormatting.RED), true);
             return;
         }
-        Vec3 spot = Vec3.atCenterOf(target);
-        HiveWorker nearest = null;
-        for (UUID id : HivemindManager.get(player).allUnits()) {
-            if (level.getEntity(id) instanceof HiveWorker worker && worker.isAlive()
-                    && worker.distanceToSqr(spot) <= SITE_SCOUT_RANGE * SITE_SCOUT_RANGE
-                    && (nearest == null || worker.distanceToSqr(spot) < nearest.distanceToSqr(spot))) {
-                nearest = worker;
-            }
-        }
-        if (nearest == null) {
-            player.displayClientMessage(Component.translatable("message.projecthivemind.construction_no_worker", (int) SITE_SCOUT_RANGE).withStyle(net.minecraft.ChatFormatting.RED), true);
-            return;
-        }
-        nearest.getNavigation().stop();
-        nearest.setAction(UnitAction.constructionSite(request.pos(), request.face()));
         syncActions(player, heart);
+        HiveConstructions.sync(player, heart);
     }
 
-    /** How near a worker has to be to the spot of a new construction portal, in blocks. */
-    private static final double SITE_SCOUT_RANGE = 10.0D;
-
-    /** A scout places a dehydrator against the clicked face of a block (once the hive has consumed a sponge and a cauldron). */
-    public static void placeDehydrator(ServerPlayer player, com.projecthivemind.network.PlaceDehydratorPayload request) {
-        if (HivemindManager.get(player).stage() != HivemindStage.HIVE || request.unitIds().size() > BlockActionPayload.MAX_UNITS) {
+    /** The Blocks tab's orders about dehydrators: a new one, taking one down, and assigning a collector to one (or taking it off). */
+    public static void dehydratorOrder(ServerPlayer player, com.projecthivemind.network.DehydratorOrderPayload request) {
+        HiveHeart heart = HivemindManager.findHeart(player);
+        if (heart == null || HivemindManager.get(player).stage() != HivemindStage.HIVE) {
             return;
         }
         ServerLevel level = player.serverLevel();
-        HiveHeart heart = HivemindManager.findHeart(player);
-        BlockPos pos = request.pos();
-        if (heart == null || !level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+        if (request.op() == 0) {
+            if (!level.isInWorldBounds(request.pos()) || !level.isLoaded(request.pos())) {
+                return;
+            }
+            String problem = Dehydrators.request(level, heart, request.pos(), request.face());
+            if (problem != null) {
+                player.displayClientMessage(Component.translatable(problem).withStyle(net.minecraft.ChatFormatting.RED), true);
+            } else {
+                player.displayClientMessage(Component.translatable("message.projecthivemind.dehydrator_ordered"), true);
+            }
+            Dehydrators.sync(heart);
             return;
         }
-        if (!heart.dehydratorsAllowed()) {
-            player.displayClientMessage(Component.translatable("message.projecthivemind.dehydrator_locked"), true);
+        com.projecthivemind.build.DehydratorSites.Entry entry = null;
+        for (com.projecthivemind.build.DehydratorSites.Entry candidate : heart.dehydratorSites().all()) {
+            if (candidate.pos.equals(request.pos())) {
+                entry = candidate;
+            }
+        }
+        if (entry == null) {
             return;
         }
-        List<Mob> scouts = commandable(player, level, request.unitIds(), UnitKind.SCOUT);
-        if (scouts.isEmpty()) {
-            player.displayClientMessage(Component.translatable("message.projecthivemind.no_scouts_use"), true);
-            return;
+        switch (request.op()) {
+            case 1 -> {
+                ServerLevel where = player.server.getLevel(entry.dimension);
+                if (where != null) {
+                    Dehydrators.remove(where, heart, entry);
+                }
+            }
+            case 2 -> {
+                if (HivemindManager.findById(player, request.unit()) instanceof com.projecthivemind.entity.HiveCollector collector && collector.isAlive()
+                        && player.getUUID().equals(collector.ownerId())) {
+                    heart.dehydratorSites().unassign(collector.getUUID());
+                    entry.collector = collector.getUUID();
+                }
+            }
+            case 3 -> entry.collector = null;
+            default -> {
+            }
         }
-        Mob scout = scouts.get(0);
-        scout.getNavigation().stop();
-        ((HiveUnit) scout).setAction(UnitAction.dehydrator(pos, request.face()));
-        syncActions(player, heart);
+        Dehydrators.sync(heart);
     }
 
     /**

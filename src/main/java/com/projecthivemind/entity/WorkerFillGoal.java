@@ -171,7 +171,8 @@ public class WorkerFillGoal extends Goal {
                 return true;
             }
         }
-        return false;
+        // The creep block is also kept in the hive's own slot for it.
+        return heart.pooSlot().getItem(0).is(item);
     }
 
     /** Take one of the block from the hive and put it in the gap. */
@@ -182,11 +183,13 @@ public class WorkerFillGoal extends Goal {
             target = null;
             return;
         }
-        for (int i = 0; i < heart.getStorage().getContainerSize(); i++) {
-            ItemStack stack = heart.getStorage().getItem(i);
+        java.util.List<net.minecraft.world.SimpleContainer> sources = java.util.List.of(heart.getStorage(), heart.pooSlot());
+        for (net.minecraft.world.SimpleContainer source : sources) {
+          for (int i = 0; i < source.getContainerSize(); i++) {
+            ItemStack stack = source.getItem(i);
             if (stack.is(item)) {
                 stack.shrink(1);
-                heart.getStorage().setChanged();
+                source.setChanged();
                 ServerLevel level = (ServerLevel) worker.level();
                 BlockState state = block.defaultBlockState();
                 level.setBlock(pos, state, Block.UPDATE_ALL);
@@ -197,6 +200,7 @@ public class WorkerFillGoal extends Goal {
                 nextScan = 0;
                 return;
             }
+          }
         }
         target = null;
     }

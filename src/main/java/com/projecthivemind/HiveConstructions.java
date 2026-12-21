@@ -82,32 +82,43 @@ public final class HiveConstructions {
         if (!level.isInWorldBounds(target) || !level.isLoaded(target)) {
             return "message.projecthivemind.construction_site_no_room";
         }
-        BlockState existing = level.getBlockState(target);
-        if (!existing.canBeReplaced() || !existing.getFluidState().isEmpty() || heart.constructions().at(level.dimension(), target) != null
-                || heart.constructions().siteAt(level.dimension(), target) != null) {
+        if (heart.constructions().at(level.dimension(), target) != null || heart.constructions().siteAt(level.dimension(), target) != null) {
             return "message.projecthivemind.construction_site_no_room";
         }
         if (heart.constructions().total() >= Constructions.MAX) {
             return "message.projecthivemind.construction_site_limit";
         }
-        level.setBlock(target, ModBlocks.CONSTRUCTION.get().defaultBlockState(), Block.UPDATE_ALL);
         heart.constructions().sites().add(new Constructions.Site(level.dimension(), target.immutable()));
         return null;
     }
 
     /** Take a construction portal that was never configured down. */
     public static void removeSite(HiveHeart heart, Constructions.Site site) {
-        MinecraftServer server = heart.getServer();
-        ServerLevel level = server == null ? null : server.getLevel(site.dimension());
-        if (level != null && level.isLoaded(site.pos()) && level.getBlockState(site.pos()).is(ModBlocks.CONSTRUCTION.get())) {
-            level.setBlock(site.pos(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-        }
         heart.constructions().sites().remove(site);
     }
 
-    /** Put the construction block down and add the construction to the hive's. */
+    /** The camera goes to the construction (or the spot of one not yet set up) at this place, if the hive has one there. */
+    public static void goTo(ServerPlayer player, String dimension, BlockPos pos) {
+        HiveHeart heart = HivemindManager.findHeart(player);
+        if (heart == null || HivemindManager.get(player).stage() != HivemindStage.HIVE) {
+            return;
+        }
+        net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(dimension);
+        if (id == null) {
+            return;
+        }
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, id);
+        if (heart.constructions().at(key, pos) == null && heart.constructions().siteAt(key, pos) == null) {
+            return;
+        }
+        ServerLevel level = player.server.getLevel(key);
+        if (level != null) {
+            HivemindManager.snapCamera(player, level, pos);
+        }
+    }
+
+    /** Add the construction to the hive's. It has no block in the world: it is managed from the menu. */
     public static void place(ServerLevel level, HiveHeart heart, Construction construction) {
-        level.setBlock(construction.anchor(), ModBlocks.CONSTRUCTION.get().defaultBlockState(), Block.UPDATE_ALL);
         heart.constructions().add(construction);
     }
 
@@ -118,6 +129,17 @@ public final class HiveConstructions {
         for (ServerLevel level : server.getAllLevels()) {
             if (level.getEntity(id) instanceof HiveWorker worker && worker.isAlive()) {
                 return worker;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static net.minecraft.world.entity.Entity findEntity(MinecraftServer server, UUID id) {
+        for (ServerLevel level : server.getAllLevels()) {
+            net.minecraft.world.entity.Entity entity = level.getEntity(id);
+            if (entity != null && entity.isAlive()) {
+                return entity;
             }
         }
         return null;
@@ -144,15 +166,51 @@ public final class HiveConstructions {
             worker.clearConstructionWork();
             worker.getNavigation().stop();
             construction.workers().add(worker.getUUID());
+            teleportToWork(worker, construction);
             added++;
         }
         reconcile(player, heart, construction);
         return added;
     }
 
+    /** Where the work of a construction starts: the spot its projection (and highlight) begins at. */
+    public static BlockPos workStart(Construction construction) {
+        return switch (construction.kind()) {
+            case STAIRCASE -> construction.stairs().start();
+            case TOWER -> construction.tower().plan().base();
+            case BRIDGE -> construction.bridge().start();
+        };
+    }
+
+    /** A worker put on a construction goes straight to the working area, standing on the ground there (it does nothing if that is in another dimension or not loaded). */
+    private static void teleportToWork(net.minecraft.world.entity.Mob worker, Construction construction) {
+        if (!(worker.level() instanceof ServerLevel level) || !level.dimension().equals(construction.dimension())) {
+            return;
+        }
+        BlockPos start = workStart(construction);
+        if (!level.isLoaded(start)) {
+            return;
+        }
+        BlockPos stand = null;
+        for (int up = 0; up <= 4 && stand == null; up++) {
+            BlockPos at = start.above(up);
+            if (level.getBlockState(at).getCollisionShape(level, at).isEmpty() && level.getBlockState(at.above()).getCollisionShape(level, at.above()).isEmpty()
+                    && level.getFluidState(at).isEmpty() && level.getBlockState(at.below()).isFaceSturdy(level, at.below(), Direction.UP)) {
+                stand = at;
+            }
+        }
+        if (stand == null) {
+            // Nothing to stand on right at the start (a bridge's first block, say): the ground above it.
+            stand = new BlockPos(start.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, start.getX(), start.getZ()), start.getZ());
+        }
+        worker.getNavigation().stop();
+        worker.teleportTo(stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D);
+    }
+
     /** Take a worker off its construction (the worker's Cancel job button does this). */
     public static void leave(HiveHeart heart, UUID worker) {
         heart.constructions().unassign(worker);
+        heart.constructions().unassignGuard(worker);
     }
 
     /** A worker found its construction complete: it is done, and the owner is told, once. */
@@ -231,10 +289,7 @@ public final class HiveConstructions {
             }
         }
         construction.workers().clear();
-        ServerLevel level = server.getLevel(construction.dimension());
-        if (level != null && level.isLoaded(construction.anchor()) && level.getBlockState(construction.anchor()).is(ModBlocks.CONSTRUCTION.get())) {
-            level.setBlock(construction.anchor(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-        }
+        construction.guards().clear();
         // Its ground stays protected from flattening, so a shaft that is done is not filled in.
         heart.constructions().keep(construction);
         heart.constructions().remove(construction);
@@ -256,21 +311,9 @@ public final class HiveConstructions {
         if (owner == null) {
             return;
         }
-        // A construction portal that was broken before it was configured is forgotten.
-        for (Constructions.Site site : new ArrayList<>(heart.constructions().sites())) {
-            ServerLevel siteLevel = heart.getServer().getLevel(site.dimension());
-            if (siteLevel != null && siteLevel.isLoaded(site.pos()) && !siteLevel.getBlockState(site.pos()).is(ModBlocks.CONSTRUCTION.get())) {
-                heart.constructions().sites().remove(site);
-            }
-        }
         for (Construction construction : new ArrayList<>(heart.constructions().all())) {
             ServerLevel level = heart.getServer().getLevel(construction.dimension());
             if (level == null) {
-                continue;
-            }
-            // A construction block that was broken ends the construction.
-            if (level.isLoaded(construction.anchor()) && !level.getBlockState(construction.anchor()).is(ModBlocks.CONSTRUCTION.get())) {
-                finish(heart, construction);
                 continue;
             }
             // A tower is done when the world says so, whoever notices.
@@ -300,7 +343,9 @@ public final class HiveConstructions {
     public static void reconcile(ServerPlayer owner, HiveHeart heart, Construction construction) {
         Set<UUID> units = new HashSet<>(HivemindManager.get(owner).allUnits());
         construction.workers().removeIf(id -> !units.contains(id));
+        construction.guards().removeIf(id -> !units.contains(id));
         if (construction.done()) {
+            construction.guards().clear();
             for (UUID id : construction.workerList()) {
                 HiveWorker worker = findWorker(heart.getServer(), id);
                 if (worker != null && worker.hasConstructionTower()) {
@@ -319,6 +364,47 @@ public final class HiveConstructions {
         }
     }
 
+    /**
+     * Put these soldiers on the construction as guards: they do not build, they stay by the work and fight the hostile mobs that come near it. No limit
+     * to how many. A soldier guards one construction at a time, and leaves its team.
+     */
+    public static int assignGuards(HiveHeart heart, Construction construction, List<net.minecraft.world.entity.Mob> soldiers) {
+        int added = 0;
+        for (net.minecraft.world.entity.Mob mob : soldiers) {
+            if (construction.guards().contains(mob.getUUID())) {
+                continue;
+            }
+            heart.constructions().unassignGuard(mob.getUUID());
+            heart.teams().leave(mob.getUUID());
+            construction.guards().add(mob.getUUID());
+            // (Assigning clears whatever order it had: see HiveSoldier#setAction; the guard list is set before that so the order does not undo it.)
+            ((com.projecthivemind.entity.HiveUnit) mob).setAction(null);
+            teleportToWork(mob, construction);
+            added++;
+        }
+        return added;
+    }
+
+    /** A worker on a construction cannot go on for lack of this (see Construction#reportLacking): the construction shows it to the player. */
+    public static void reportLacking(HiveHeart heart, UUID worker, String key) {
+        Construction construction = heart.constructions().of(worker);
+        if (construction != null) {
+            construction.reportLacking(key, heart.level().getGameTime());
+        }
+    }
+
+    /** The entity ids of the construction's guards that are loaded. */
+    private static List<Integer> guardIds(HiveHeart heart, Construction construction) {
+        List<Integer> ids = new ArrayList<>();
+        for (UUID id : construction.guardList()) {
+            net.minecraft.world.entity.Entity soldier = findEntity(heart.getServer(), id);
+            if (soldier != null && ids.size() < 64) {
+                ids.add(soldier.getId());
+            }
+        }
+        return ids;
+    }
+
     /** The entity ids of the construction's workers that are loaded. */
     private static List<Integer> workerIds(HiveHeart heart, Construction construction) {
         List<Integer> ids = new ArrayList<>();
@@ -334,7 +420,7 @@ public final class HiveConstructions {
     // ---- telling the owner ----
 
     /** Tell the owner's client about the constructions, when they have changed (and now and then regardless, so a client that has just joined catches up). */
-    private static void sync(ServerPlayer owner, HiveHeart heart) {
+    public static void sync(ServerPlayer owner, HiveHeart heart) {
         Constructions constructions = heart.constructions();
         List<SyncConstructionsPayload.Info> infos = new ArrayList<>();
         for (Construction construction : constructions.all()) {
@@ -342,9 +428,13 @@ public final class HiveConstructions {
                 break;
             }
             CompoundTag config = construction.configTag();
+            String lacking = construction.lacking(heart.level().getGameTime());
+            if (!lacking.isEmpty() && !construction.done()) {
+                config.putString("Lacking", lacking);
+            }
             infos.add(new SyncConstructionsPayload.Info(construction.dimension().location().toString(), construction.anchor(),
                     SyncConstructionsPayload.Info.pack(construction.kind().ordinal(), construction.state(construction.workers().size()).ordinal(),
-                            construction.workers().size(), construction.minWorkers(), construction.maxWorkers()), config, workerIds(heart, construction)));
+                            construction.workers().size(), construction.minWorkers(), construction.maxWorkers()), config, workerIds(heart, construction), guardIds(heart, construction)));
         }
         // The portals not yet configured are listed too, as a kind of their own (see SyncConstructionsPayload.Info#SITE).
         for (Constructions.Site site : constructions.sites()) {
@@ -352,7 +442,7 @@ public final class HiveConstructions {
                 break;
             }
             infos.add(new SyncConstructionsPayload.Info(site.dimension().location().toString(), site.pos(),
-                    SyncConstructionsPayload.Info.pack(SyncConstructionsPayload.Info.SITE, 0, 0, 0, 0), new CompoundTag(), List.of()));
+                    SyncConstructionsPayload.Info.pack(SyncConstructionsPayload.Info.SITE, 0, 0, 0, 0), new CompoundTag(), List.of(), List.of()));
         }
         if (!infos.equals(constructions.synced()) || heart.tickCount % 200 == 0) {
             constructions.setSynced(infos);

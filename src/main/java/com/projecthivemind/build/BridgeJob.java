@@ -334,7 +334,7 @@ public record BridgeJob(BlockPos start, BlockPos dest, Item deck, @Nullable Item
     // ---- the tunnel ----
 
     /** The tunnel sizes, as (width, height) in blocks: 1x2 (one wide, two high), 2x2, 3x3 and 5x5. Indexed by the size number minus one. */
-    private static final int[][] TUNNEL_SIZES = {{1, 2}, {2, 2}, {3, 3}, {5, 5}};
+    public static final int[][] TUNNEL_SIZES = {{1, 2}, {2, 2}, {3, 3}, {5, 5}};
     public static final int TUNNEL_SIZE_COUNT = TUNNEL_SIZES.length;
     public static final int TUNNEL_MIN_LENGTH = 2;
     public static final int TUNNEL_MAX_LENGTH = 96;

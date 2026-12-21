@@ -100,6 +100,9 @@ public class WorkerDigGoal extends Goal {
         return canUse();
     }
 
+    /** When (worker tick) the owner was last told that a worker has no tool for a block. */
+    private int lastToolNotice = -1000;
+
     @Override
     public void start() {
         repathCooldown = 0;
@@ -181,6 +184,23 @@ public class WorkerDigGoal extends Goal {
 
         ItemStack tool = worker.getMainHandItem();
         boolean correct = !state.requiresCorrectToolForDrops() || tool.isCorrectToolForDrops(state);
+        if (!correct) {
+            // A worker does not dig what needs a tool it does not have: it waits (a construction shows that it is held up for lack of one).
+            com.projecthivemind.HiveConstructions.reportLacking(heart, worker.getUUID(), "tool:" + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+            if (worker instanceof HiveWorker) {
+                clearCracks();
+                heart.clearDigProgress(pos);
+                unit.setAction(null);
+                if (worker.tickCount - lastToolNotice > 100 && heart.getServer() != null && heart.ownerId() != null) {
+                    lastToolNotice = worker.tickCount;
+                    net.minecraft.server.level.ServerPlayer owner = heart.getServer().getPlayerList().getPlayer(heart.ownerId());
+                    if (owner != null) {
+                        owner.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.projecthivemind.worker_needs_tool", state.getBlock().getName()), true);
+                    }
+                }
+                return;
+            }
+        }
         float hardness = state.getDestroySpeed(level, pos);
         // The same formula a player uses: speed / hardness, divided by 30 with the right tool and 100 without. The
         // speed includes Efficiency, the same as when the tool was chosen.

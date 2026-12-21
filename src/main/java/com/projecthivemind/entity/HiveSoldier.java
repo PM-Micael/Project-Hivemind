@@ -97,6 +97,7 @@ public class HiveSoldier extends Zombie implements HiveUnit {
         this.goalSelector.addGoal(0, new TeamFollowGoal(this));
         this.goalSelector.addGoal(1, new SoldierAttackGoal(this));
         this.goalSelector.addGoal(1, new SoldierGuardGoal(this));
+        this.goalSelector.addGoal(1, new SoldierSiteGuardGoal(this));
         // With no orders and not selected, the hive's behaviour settings decide what a soldier goes after.
         this.goalSelector.addGoal(2, new SoldierDefaultAttackGoal(this));
     }

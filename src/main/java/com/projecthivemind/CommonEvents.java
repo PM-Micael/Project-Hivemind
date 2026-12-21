@@ -178,9 +178,11 @@ public final class CommonEvents {
         registrar.playToClient(com.projecthivemind.network.SyncMusicPayload.TYPE, com.projecthivemind.network.SyncMusicPayload.STREAM_CODEC, ClientPayloads::onSyncMusic);
         registrar.playToClient(com.projecthivemind.network.ConfirmPortalPayload.TYPE, com.projecthivemind.network.ConfirmPortalPayload.STREAM_CODEC, ClientPayloads::onConfirmPortal);
         registrar.playToServer(com.projecthivemind.network.PlacePortalPayload.TYPE, com.projecthivemind.network.PlacePortalPayload.STREAM_CODEC, ServerPayloads::onPlacePortal);
-        registrar.playToServer(com.projecthivemind.network.PlaceDehydratorPayload.TYPE, com.projecthivemind.network.PlaceDehydratorPayload.STREAM_CODEC, ServerPayloads::onPlaceDehydrator);
+        registrar.playToServer(com.projecthivemind.network.DehydratorOrderPayload.TYPE, com.projecthivemind.network.DehydratorOrderPayload.STREAM_CODEC, ServerPayloads::onDehydratorOrder);
+        registrar.playToClient(com.projecthivemind.network.SyncDehydratorsPayload.TYPE, com.projecthivemind.network.SyncDehydratorsPayload.STREAM_CODEC, ClientPayloads::onSyncDehydrators);
         registrar.playToServer(com.projecthivemind.network.SummonUnitsPayload.TYPE, com.projecthivemind.network.SummonUnitsPayload.STREAM_CODEC, ServerPayloads::onSummonUnits);
         registrar.playToServer(com.projecthivemind.network.DeletePortalPayload.TYPE, com.projecthivemind.network.DeletePortalPayload.STREAM_CODEC, ServerPayloads::onDeletePortal);
+        registrar.playToServer(com.projecthivemind.network.GoToConstructionPayload.TYPE, com.projecthivemind.network.GoToConstructionPayload.STREAM_CODEC, ServerPayloads::onGoToConstruction);
         registrar.playToServer(com.projecthivemind.network.GoToPortalPayload.TYPE, com.projecthivemind.network.GoToPortalPayload.STREAM_CODEC, ServerPayloads::onGoToPortal);
         registrar.playToServer(com.projecthivemind.network.BuildGeneratorPayload.TYPE, com.projecthivemind.network.BuildGeneratorPayload.STREAM_CODEC, ServerPayloads::onBuildGenerator);
         registrar.playToServer(com.projecthivemind.network.BuildNetherPortalPayload.TYPE, com.projecthivemind.network.BuildNetherPortalPayload.STREAM_CODEC, ServerPayloads::onBuildNetherPortal);

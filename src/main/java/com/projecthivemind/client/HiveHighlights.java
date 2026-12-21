@@ -145,7 +145,8 @@ public final class HiveHighlights {
         Set<BlockPos> red = ClientActions.blocks();
         BlockPos menuBlock = ContextMenu.targetBlock();
         net.minecraft.world.phys.BlockHitResult picking = ConstructionPicker.hovered();
-        if (minecraft.level == null || (red.isEmpty() && menuBlock == null && picking == null && ClientConstructions.all().isEmpty())) {
+        BlockPos arrived = GoHighlight.active();
+        if (minecraft.level == null || (red.isEmpty() && menuBlock == null && picking == null && arrived == null && ClientConstructions.all().isEmpty())) {
             return;
         }
 
@@ -173,6 +174,10 @@ public final class HiveHighlights {
             if (construction.dimension().equals(dimension)) {
                 drawBox(minecraft, poseStack, lines, camera, construction.pos(), construction.state() == 2 ? GREEN : construction.state() == 1 ? YELLOW : RED);
             }
+        }
+        // Where a Go button has just sent the camera: green for two seconds.
+        if (arrived != null) {
+            drawBox(minecraft, poseStack, lines, camera, arrived, GREEN);
         }
         buffers.endBatch(RenderType.lines());
         RenderSystem.enableDepthTest();

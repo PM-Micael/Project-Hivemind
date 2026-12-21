@@ -45,7 +45,7 @@ public final class WorkerAutoJobs {
 
         List<BlockPos> wanted = scan(level, origin, behavior);
         // A worker set to stay inside the hive area does not look for work outside it.
-        if (behavior.stayInside()) {
+        if (behavior.stayInside() && heart.teamLeader(worker) == null) {
             wanted.removeIf(pos -> !HiveArea.containsXZ(heart, pos.getX() + 0.5D, pos.getZ() + 0.5D));
         }
         wanted.sort(Comparator.comparingDouble(pos -> pos.distSqr(origin)));
@@ -62,12 +62,6 @@ public final class WorkerAutoJobs {
             }
             if (reachable(worker, pos)) {
                 return new UnitAction(UnitAction.Kind.DIG, pos);
-            }
-            if (behavior.digThrough()) {
-                BlockPos obstacle = obstacleToward(worker, level, pos);
-                if (obstacle != null) {
-                    return new UnitAction(UnitAction.Kind.DIG, obstacle);
-                }
             }
         }
         return null;
@@ -264,7 +258,8 @@ public final class WorkerAutoJobs {
 
     /** True for what flattening digs off a rise: stone and the like, dirt and grass, sand and gravel. */
     public static boolean isFlattenCut(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(net.minecraft.world.level.block.Blocks.STONE)
+        // (Not the creep block: it is in the dirt tag so that plants grow on it, but the hive keeps its own ground.)
+        return state.is(BlockTags.DIRT) && !state.is(com.projecthivemind.ModBlocks.CREEP_BLOCK.get()) || state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(net.minecraft.world.level.block.Blocks.STONE)
                 || state.is(BlockTags.SAND) || state.is(net.minecraft.world.level.block.Blocks.GRAVEL);
     }
 
@@ -395,6 +390,71 @@ public final class WorkerAutoJobs {
     }
 
     /** True if the worker is already within digging reach, or can walk to within a block or two of the target. */
+    /**
+     * For a worker on a tunnel that is set to collect ore: the nearest ore it can see (showing in a cave or in the wall), that the hive's tools
+     * can take, within {@code radius} blocks of the tunnel, as a dig order; or null. Ore in the tunnel's own path is left to the tunnel.
+     */
+    @Nullable
+    public static UnitAction findTunnelOre(HiveWorker worker, HiveHeart heart, com.projecthivemind.build.BridgeJob tunnel, int radius) {
+        ServerLevel level = (ServerLevel) worker.level();
+        BlockPos origin = worker.blockPosition();
+        net.minecraft.core.Direction along = tunnel.tunnelDirection();
+        int width = com.projecthivemind.build.BridgeJob.TUNNEL_SIZES[tunnel.tunnelSize() - 1][0];
+        int height = com.projecthivemind.build.BridgeJob.TUNNEL_SIZES[tunnel.tunnelSize() - 1][1];
+        BlockPos start = tunnel.start();
+        int length = tunnel.tunnelLength();
+        List<BlockPos> found = new ArrayList<>();
+        int search = radius + 4;
+        for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-search, -search, -search), origin.offset(search, search, search))) {
+            if (!level.isLoaded(pos)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (!state.is(Tags.Blocks.ORES)) {
+                continue;
+            }
+            // How far it is from the tunnel: the distance to its centre line, less the room the tunnel itself takes.
+            int dx = pos.getX() - start.getX();
+            int dz = pos.getZ() - start.getZ();
+            int step = Math.max(0, Math.min(length - 1, dx * along.getStepX() + dz * along.getStepZ()));
+            double cx = start.getX() + along.getStepX() * step;
+            double cz = start.getZ() + along.getStepZ() * step;
+            double cy = start.getY() + (height - 1) / 2.0D;
+            double side = Math.max(0.0D, Math.sqrt((pos.getX() - cx) * (pos.getX() - cx) + (pos.getZ() - cz) * (pos.getZ() - cz)) - width / 2.0D);
+            double up = Math.max(0.0D, Math.abs(pos.getY() - cy) - height / 2.0D);
+            if (side == 0.0D && up == 0.0D) {
+                continue; // in the tunnel's own path
+            }
+            if (Math.sqrt(side * side + up * up) <= radius) {
+                found.add(pos.immutable());
+            }
+        }
+        found.sort(Comparator.comparingDouble(pos -> pos.distSqr(origin)));
+        int checked = 0;
+        for (BlockPos pos : found) {
+            if (checked++ >= MAX_CANDIDATES) {
+                break;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (!HiveActions.toolsCanHarvest(heart, state) || !canBreakProperly(level, heart, state, pos) || !exposed(level, pos) || nextToLava(level, pos)) {
+                continue;
+            }
+            if (reachable(worker, pos)) {
+                return new UnitAction(UnitAction.Kind.DIG, pos);
+            }
+        }
+        return null;
+    }
+
+    private static boolean nextToLava(ServerLevel level, BlockPos pos) {
+        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
+            if (level.getFluidState(pos.relative(direction)).is(net.minecraft.tags.FluidTags.LAVA)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean reachable(HiveWorker worker, BlockPos pos) {
         if (WorkerDigGoal.inDigReach(worker, pos)) {
             return true;
@@ -408,7 +468,7 @@ public final class WorkerAutoJobs {
      * is a step toward the target; the worker looks again afterwards and takes the next step.
      */
     @Nullable
-    private static BlockPos obstacleToward(HiveWorker worker, ServerLevel level, BlockPos target) {
+    public static BlockPos digObstacle(HiveWorker worker, ServerLevel level, HiveHeart heart, BlockPos target) {
         BlockHitResult hit = level.clip(new ClipContext(worker.getEyePosition(), Vec3.atCenterOf(target),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, worker));
         if (hit.getType() != HitResult.Type.BLOCK || hit.getBlockPos().equals(target)) {
@@ -416,7 +476,19 @@ public final class WorkerAutoJobs {
         }
         BlockState blocking = level.getBlockState(hit.getBlockPos());
         boolean diggable = !blocking.isAir() && !(blocking.getBlock() instanceof LiquidBlock)
-                && blocking.getDestroySpeed(level, hit.getBlockPos()) >= 0.0F;
+                && blocking.getDestroySpeed(level, hit.getBlockPos()) >= 0.0F && isNatural(blocking) && HiveActions.toolsCanHarvest(heart, blocking);
         return diggable ? hit.getBlockPos() : null;
+    }
+
+    /** The ground a worker digs through on its way: stone, cobblestone, dirt, sand, gravel and the like. Anything built or grown is left alone. */
+    public static boolean isNatural(BlockState state) {
+        return state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || state.is(net.minecraft.tags.BlockTags.BASE_STONE_NETHER)
+                || state.is(net.minecraft.tags.BlockTags.DIRT) || state.is(net.minecraft.tags.BlockTags.SAND) || state.is(net.minecraft.tags.BlockTags.TERRACOTTA)
+                || state.is(com.projecthivemind.ModBlocks.CREEP_BLOCK.get())
+                || state.is(net.minecraft.world.level.block.Blocks.COBBLESTONE) || state.is(net.minecraft.world.level.block.Blocks.DEEPSLATE)
+                || state.is(net.minecraft.world.level.block.Blocks.COBBLED_DEEPSLATE) || state.is(net.minecraft.world.level.block.Blocks.GRAVEL)
+                || state.is(net.minecraft.world.level.block.Blocks.CLAY) || state.is(net.minecraft.world.level.block.Blocks.SANDSTONE)
+                || state.is(net.minecraft.world.level.block.Blocks.RED_SANDSTONE) || state.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK)
+                || state.is(net.minecraft.world.level.block.Blocks.MUD);
     }
 }

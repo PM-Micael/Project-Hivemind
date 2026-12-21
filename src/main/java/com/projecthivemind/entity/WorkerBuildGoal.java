@@ -257,6 +257,7 @@ public class WorkerBuildGoal extends Goal {
     }
 
     private void notifyNeedsTool(ServerLevel level, HiveHeart heart, TowerBuild build, BlockState state) {
+        com.projecthivemind.HiveConstructions.reportLacking(heart, mob.getUUID(), "tool:" + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()));
         if (!build.shouldNotifyWaiting(level.getGameTime()) || heart.getServer() == null || heart.ownerId() == null) {
             return;
         }
@@ -282,6 +283,9 @@ public class WorkerBuildGoal extends Goal {
     }
 
     private void notifyWaiting(ServerLevel level, HiveHeart heart, TowerBuild build) {
+        boolean out = build.set().availableWall(heart.getStorage()) == null;
+        com.projecthivemind.HiveConstructions.reportLacking(heart, mob.getUUID(), net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(
+                (out ? build.set().walls().get(0) : build.set().stairs().get(0))).toString());
         if (!build.shouldNotifyWaiting(level.getGameTime()) || heart.getServer() == null || heart.ownerId() == null) {
             return;
         }

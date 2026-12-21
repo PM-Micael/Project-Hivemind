@@ -102,6 +102,12 @@ public final class SlotConfigs {
         return slots == null ? null : slots.get(index);
     }
 
+    /** The numbers (from 0) of this kind that have settings kept: those of living units, and of the ones that died. */
+    public java.util.Set<Integer> indices(UnitKind kind) {
+        Map<Integer, Config> slots = byKind.get(kind);
+        return slots == null ? java.util.Set.of() : java.util.Set.copyOf(slots.keySet());
+    }
+
     public boolean has(UnitKind kind, int index) {
         return get(kind, index) != null;
     }

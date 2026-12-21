@@ -26,6 +26,11 @@ public final class ClientEnchants {
         return ready.contains(key);
     }
 
+    /** True if the storage holds an enchanted book with a level the hive has not learnt yet. */
+    public static boolean anyReady() {
+        return !ready.isEmpty();
+    }
+
     public static void clear() {
         unlocked = new HashSet<>();
         ready = new HashSet<>();
